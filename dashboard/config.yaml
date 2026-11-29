@@ -204,13 +204,16 @@ collector:
       - "branch-ci-openshift-windows-machine-config-operator-fbc-"
 
     # PR log sources: scan pr-logs/ for rehearse and PR jobs
+    # max_prs must cover several days of PR traffic, otherwise a PR's
+    # rehearsal logs fall out of the window before the hourly collection
+    # runs (openshift/release opens roughly 100 PRs per day).
     pr_log_sources:
       - repo: "openshift_release"
         job_pattern: "*winc*"
-        max_prs: 30
+        max_prs: 200
       - repo: "openshift_openshift-tests-private"
         job_pattern: "*winc*"
-        max_prs: 20
+        max_prs: 60
 
     # WMCO-to-OCP version mapping for FBC postsubmit jobs
     # WMCO major version minus 6 = OCP major version

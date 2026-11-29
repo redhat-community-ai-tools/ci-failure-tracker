@@ -38,6 +38,8 @@ spec:
                 secretKeyRef:
                   name: prow-api-token
                   key: token
+            - name: GITHUB_REPO
+              value: redhat-community-ai-tools/ci-failure-tracker
             # AI credential. enMaas is the only supported AI API; the
             # analyzer refuses any other provider and only sends this key
             # to api.enmaas.devshift.net. The variable name comes from
