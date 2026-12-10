@@ -634,6 +634,12 @@ def main(team: str, dry_run: bool, verbose: bool, days: Optional[int], page_size
     for version in team_config.versions:
         console.print(f"\n[bold cyan]Version {version}[/bold cyan]")
         for pattern in team_config.job_patterns:
+            # Patterns pinned to one version (mapping entries in the team yaml)
+            # are queried only for that version, so their launches are not
+            # recorded under every tracked version.
+            pinned_version = team_config.job_pattern_versions.get(pattern)
+            if pinned_version is not None and pinned_version != version:
+                continue
             job_pattern = pattern.format(version=version)
 
             console.print(f"[dim]  Pattern: {job_pattern}[/dim]")

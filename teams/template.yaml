@@ -27,6 +27,13 @@ reportportal:
   # Examples:
   #   - "periodic-ci-openshift-YOUR_COMPONENT-release-{version}-*"
   #   - "periodic-ci-openshift-openshift-tests-private-release-{version}-*-YOUR_TESTS-*"
+  #
+  # Patterns without {version} are queried for every tracked version. To pin
+  # such a pattern to a single version, use the mapping form; the collector
+  # then queries it once and records its launches under that version:
+  #   - pattern: "periodic-ci-YOUR_COMPONENT-master-*"
+  #     version: "5.2"
+  # The pinned version must appear in tracking.versions.
   job_patterns:
     - "periodic-ci-YOUR-JOB-PATTERN-{version}-*"
 

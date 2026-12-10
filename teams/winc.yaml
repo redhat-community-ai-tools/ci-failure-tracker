@@ -23,8 +23,26 @@ reportportal:
   # Job name patterns to monitor
   # {version} will be replaced with each version from tracking.versions
   job_patterns:
+    # OTP-backed periodics. Still the only Windows coverage on the 4.x lines.
+    # On 5.1 this matches nothing in practice: the -winc- periodics are parked
+    # (cron 0 0 31 2 *) and the FBC repo switched to OTE, see the fbc-main
+    # patterns below. Removal of the parked entries is tracked in WINC-2212.
     - "periodic-ci-openshift-openshift-tests-private-release-{version}-*-winc-*"
+    # WMCO per-branch jobs
     - "periodic-ci-openshift-windows-machine-config-operator-release-{version}-*"
+    # OTE on the development branch (master, the 5.2 line): the postsubmits
+    # from openshift/release#89537 and the periodics once WINC-1985 land.
+    # Pinned to 5.2 so master launches are recorded once, under 5.2, and not
+    # under every tracked version.
+    - pattern: "periodic-ci-openshift-windows-machine-config-operator-master-ote-*"
+      version: "5.2"
+    - pattern: "branch-ci-openshift-windows-machine-config-operator-master-ote-*"
+      version: "5.2"
+    # OTE postsubmits that replaced the -winc- postsubmits in the FBC repo
+    # (main branch, 5.1): openshift/release#90208. Covers ote-aws-* and
+    # vsphere-disconnected-ote. Pinned to 5.1.
+    - pattern: "branch-ci-openshift-windows-machine-config-operator-fbc-main-*ote*"
+      version: "5.1"
 
   # Additional filters (optional)
   filters:
@@ -76,6 +94,8 @@ tracking:
 #    - "4.20"
     - "4.21"
     - "4.22"
+    - "5.1"
+    - "5.2"
 
   # Cloud platforms to track
   platforms:
