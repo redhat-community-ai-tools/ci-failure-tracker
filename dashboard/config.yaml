@@ -76,7 +76,6 @@ collector:
     # These patterns match periodic, pull, and rehearse WINC jobs
     job_patterns:
       # Periodic (nightly) jobs - all tracked versions
-      - "periodic-ci-openshift-openshift-tests-private-release-4.18-*-winc-*"
       - "periodic-ci-openshift-openshift-tests-private-release-4.19-*-winc-*"
       - "periodic-ci-openshift-openshift-tests-private-release-4.20-*-winc-*"
       - "periodic-ci-openshift-openshift-tests-private-release-4.21-*-winc-*"
@@ -85,7 +84,7 @@ collector:
       - "periodic-ci-openshift-openshift-tests-private-release-5.0-*-winc-*"
       - "periodic-ci-openshift-openshift-tests-private-release-5.1-*-winc-*"
       - "periodic-ci-openshift-openshift-tests-private-main-*-winc-*"
-      - "periodic-ci-openshift-windows-machine-config-operator-release-4.18-*"
+      - "periodic-ci-openshift-openshift-tests-private-release-5.2-*-winc-*"
       - "periodic-ci-openshift-windows-machine-config-operator-release-4.19-*"
       - "periodic-ci-openshift-windows-machine-config-operator-release-4.20-*"
       - "periodic-ci-openshift-windows-machine-config-operator-release-4.21-*"
@@ -93,15 +92,22 @@ collector:
       - "periodic-ci-openshift-windows-machine-config-operator-release-4.23-*"
       - "periodic-ci-openshift-windows-machine-config-operator-release-5.0-*"
       - "periodic-ci-openshift-windows-machine-config-operator-release-5.1-*"
+      - "periodic-ci-openshift-windows-machine-config-operator-release-5.2-*"
+      # OTE periodics on the WMCO development branch (maps to 5.2 via
+      # branch_version_map). They do not exist yet; WINC-1985 adds them.
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-*"
 
       # Pull request (presubmit) jobs
       - "pull-ci-openshift-openshift-tests-private-*-winc-*"
       - "pull-ci-openshift-windows-machine-config-operator-*-winc-*"
+      # OTE presubmit jobs on the WMCO development branch
+      - "pull-ci-openshift-windows-machine-config-operator-master-ote-*"
 
       # Rehearse jobs (test changes to CI config)
       - "rehearse-*-periodic-ci-openshift-openshift-tests-private-*-winc-*"
       - "rehearse-*-periodic-ci-openshift-windows-machine-config-operator-*"
       - "rehearse-*-pull-ci-openshift-openshift-tests-private-*-winc-*"
+      - "rehearse-*-pull-ci-openshift-windows-machine-config-operator-master-ote-*"
 
     # How many recent builds to fetch per job (default: 50)
     max_builds_per_job: 50
@@ -122,13 +128,6 @@ collector:
     # _resolve_patterns() without any HTTP request.
     # To add new jobs: append the exact Prow job name below.
     job_names:
-      # 4.18 WINC jobs
-      - "periodic-ci-openshift-openshift-tests-private-release-4.18-amd64-nightly-aws-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.18-amd64-nightly-azure-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.18-amd64-nightly-gcp-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.18-amd64-nightly-nutanix-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.18-amd64-nightly-vsphere-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.18-amd64-nightly-vsphere-ipi-disconnected-ovn-winc-f28"
 
       # 4.19 WINC jobs
       - "periodic-ci-openshift-openshift-tests-private-release-4.19-amd64-nightly-aws-ipi-ovn-winc-f14"
@@ -190,6 +189,14 @@ collector:
       - "periodic-ci-openshift-openshift-tests-private-release-5.1-amd64-nightly-nutanix-ipi-ovn-winc-f7"
       - "periodic-ci-openshift-openshift-tests-private-release-5.1-amd64-nightly-vsphere-ipi-ovn-winc-f7"
 
+      # 5.2 WINC jobs (parked at cron 0 0 31 2 * until the OTE cutover,
+      # WINC-2212; listed so the dashboard sees them when they run)
+      - "periodic-ci-openshift-openshift-tests-private-release-5.2-amd64-nightly-aws-ipi-ovn-winc-f7"
+      - "periodic-ci-openshift-openshift-tests-private-release-5.2-amd64-nightly-azure-ipi-ovn-winc-f7"
+      - "periodic-ci-openshift-openshift-tests-private-release-5.2-amd64-nightly-gcp-ipi-ovn-winc-f7"
+      - "periodic-ci-openshift-openshift-tests-private-release-5.2-amd64-nightly-vsphere-ipi-disconnected-ovn-winc-f7"
+      - "periodic-ci-openshift-openshift-tests-private-release-5.2-amd64-nightly-aws-upi-ovn-winc-f7"
+
       # main branch WINC jobs (maps to 5.1 via branch_version_map)
       - "periodic-ci-openshift-openshift-tests-private-main-amd64-nightly-aws-ipi-ovn-winc-f7"
       - "periodic-ci-openshift-openshift-tests-private-main-amd64-nightly-azure-ipi-ovn-winc-f7"
@@ -202,11 +209,16 @@ collector:
     # entire logs/ directory (which times out on large public buckets).
     postsubmit_job_prefixes:
       - "branch-ci-openshift-windows-machine-config-operator-fbc-"
+      - "branch-ci-openshift-windows-machine-config-operator-master-"
 
     # PR log sources: scan pr-logs/ for rehearse and PR jobs
     # max_prs must cover several days of PR traffic, otherwise a PR's
     # rehearsal logs fall out of the window before the hourly collection
     # runs (openshift/release opens roughly 100 PRs per day).
+    #
+    # Sources with public: true scan the public bucket. OTE jobs run on
+    # the public Prow, so their presubmit logs and the rehearsals of the
+    # OTE jobs from openshift/release PRs are only found there.
     pr_log_sources:
       - repo: "openshift_release"
         job_pattern: "*winc*"
@@ -214,6 +226,17 @@ collector:
       - repo: "openshift_openshift-tests-private"
         job_pattern: "*winc*"
         max_prs: 60
+      # WMCO OTE presubmits (the ote variant jobs on PRs)
+      - repo: "openshift_windows-machine-config-operator"
+        job_pattern: "*-ote-*"
+        max_prs: 200
+        public: true
+      # Rehearsals of the OTE jobs from openshift/release PRs. "-ote-" does
+      # not match promote-* or non-WMCO jobs.
+      - repo: "openshift_release"
+        job_pattern: "*-ote-*"
+        max_prs: 200
+        public: true
 
     # WMCO-to-OCP version mapping for FBC postsubmit jobs
     # WMCO major version minus 6 = OCP major version
@@ -282,7 +305,6 @@ tracking:
   # CUSTOMIZE: OpenShift versions to monitor for your team
   # ========================================================================
   versions:
-    - "4.18"
     - "4.19"
     - "4.20"
     - "4.21"
@@ -290,10 +312,12 @@ tracking:
     - "4.23"
     - "5.0"
     - "5.1"
+    - "5.2"
 
   # Map branch names to versions (e.g., "main" branch jobs map to "5.1")
   branch_version_map:
     main: "5.1"
+    master: "5.2"
 
   # ========================================================================
   # CUSTOMIZE: Cloud platforms to track for your team

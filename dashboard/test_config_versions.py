@@ -145,3 +145,97 @@ class TestDisconnectedJobInConfig:
         platforms = config['tracking']['platforms']
         assert 'vsphere' in platforms
 
+
+
+class TestWmcoOteRollout:
+    """Config-driven tests for the WMCO OTE rollout (5.2, master mapping,
+    public OTE PR-log sources, 5.2 nightlies, 4.18 removal)."""
+
+    def test_tracks_5_2_and_not_4_18(self, config):
+        versions = config['tracking']['versions']
+
+        assert '5.2' in versions
+        # Negative: 4.18 is unsupported and must be gone.
+        assert '4.18' not in versions
+
+    def test_branch_version_map_covers_master(self, config):
+        branch_map = config['tracking']['branch_version_map']
+
+        assert branch_map.get('master') == '5.2'
+        assert branch_map.get('main') == '5.1'
+
+    def test_public_pr_log_sources_for_ote_jobs(self, config):
+        sources = config['collector']['gcsweb']['pr_log_sources']
+
+        public_sources = {s['repo']: s for s in sources if s.get('public')}
+        assert set(public_sources) == {
+            'openshift_windows-machine-config-operator',
+            'openshift_release',
+        }
+        for source in public_sources.values():
+            assert source['job_pattern'] == '*-ote-*'
+            assert source['max_prs'] >= 100
+
+        # Negative: the private -winc- sources must not be public.
+        private_sources = [s for s in sources if not s.get('public')]
+        assert private_sources
+        assert all(s['job_pattern'] == '*winc*' for s in private_sources)
+
+    def test_ote_pattern_does_not_match_promote_jobs(self, config):
+        import fnmatch
+
+        sources = config['collector']['gcsweb']['pr_log_sources']
+        pattern = next(s['job_pattern'] for s in sources if s.get('public'))
+
+        ote_presubmit = ('pull-ci-openshift-windows-machine-config-operator'
+                         '-master-ote-aws-e2e-ote')
+        ote_rehearse = ('rehearse-12345-pull-ci-openshift-windows-machine-config'
+                        '-operator-master-ote-aws-e2e-ote')
+        promote_job = ('rehearse-12345-periodic-ci-openshift-release-master'
+                       '-promote-4.2')
+        images_job = ('pull-ci-openshift-windows-machine-config-operator'
+                      '-master-images')
+
+        assert fnmatch.fnmatch(ote_presubmit, pattern)
+        assert fnmatch.fnmatch(ote_rehearse, pattern)
+        # Negative: promote and non-OTE presubmits must not match.
+        assert not fnmatch.fnmatch(promote_job, pattern)
+        assert not fnmatch.fnmatch(images_job, pattern)
+
+    def test_five_5_2_nightly_names_and_no_4_18(self, config):
+        job_names = config['collector']['gcsweb']['job_names']
+
+        five_two = [name for name in job_names if '-5.2-' in name]
+        assert len(five_two) == 5
+        assert all(name.endswith('-ovn-winc-f7') for name in five_two)
+        expected_lanes = {
+            'aws-ipi-ovn-winc-f7',
+            'azure-ipi-ovn-winc-f7',
+            'gcp-ipi-ovn-winc-f7',
+            'vsphere-ipi-disconnected-ovn-winc-f7',
+            'aws-upi-ovn-winc-f7',
+        }
+        actual_lanes = {name.split('amd64-nightly-')[1] for name in five_two}
+        assert actual_lanes == expected_lanes
+
+        # Negative: every 4.18 job name is gone.
+        assert not [name for name in job_names if '-4.18-' in name]
+
+    def test_prow_gcs_patterns_cover_ote_and_5_2_without_4_18(self, config):
+        patterns = config['collector']['prow_gcs']['job_patterns']
+
+        assert any(p == ('periodic-ci-openshift-windows-machine-config-operator'
+                         '-master-ote-*')
+                   for p in patterns)
+        assert any('release-5.2-' in p for p in patterns)
+
+        # Negative: the 4.18 patterns are gone.
+        assert not [p for p in patterns if '4.18' in p]
+
+    def test_postsubmit_prefix_covers_master_ote(self, config):
+        prefixes = config['collector']['gcsweb']['postsubmit_job_prefixes']
+
+        assert ('branch-ci-openshift-windows-machine-config-operator-master-'
+                in prefixes)
+        assert ('branch-ci-openshift-windows-machine-config-operator-fbc-'
+                in prefixes)
