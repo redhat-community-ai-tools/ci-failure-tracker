@@ -26,6 +26,11 @@ class TeamConfig:
     reportportal_project: str = "prow"
     reportportal_filter_id: Optional[int] = None
     job_patterns: List[str] = field(default_factory=list)
+    # Fixed version association for patterns that have no {version} placeholder:
+    # pattern -> version. Job pattern entries may be plain strings, or
+    # {pattern: ..., version: ...} mappings; the mappings land here so the
+    # collector queries them once, under their real version.
+    job_pattern_versions: Dict[str, str] = field(default_factory=dict)
 
     # Jira
     jira_url: str = "https://issues.redhat.com"
@@ -83,6 +88,19 @@ class TeamConfig:
         execution = data.get('execution', {})
         advanced = data.get('advanced', {})
 
+        # Normalize job_patterns: plain strings, or mappings that pin a pattern
+        # without {version} to a single tracked version (e.g. master-ote jobs
+        # to "5.2"), so the collector does not record them under every version.
+        job_patterns = []
+        job_pattern_versions = {}
+        for entry in rp.get('job_patterns', []):
+            if isinstance(entry, dict):
+                pattern = entry.get('pattern', '')
+                job_patterns.append(pattern)
+                job_pattern_versions[pattern] = entry.get('version', '')
+            else:
+                job_patterns.append(entry)
+
         return cls(
             # Team
             team_name=team.get('name', ''),
@@ -95,7 +113,8 @@ class TeamConfig:
             reportportal_url=rp.get('url', 'https://reportportal-openshift.apps.dno.ocp-hub.prod.psi.redhat.com'),
             reportportal_project=rp.get('project', 'prow'),
             reportportal_filter_id=rp.get('filter_id'),
-            job_patterns=rp.get('job_patterns', []),
+            job_patterns=job_patterns,
+            job_pattern_versions=job_pattern_versions,
 
             # Jira
             jira_url=jira.get('url', 'https://issues.redhat.com'),
@@ -174,6 +193,19 @@ class TeamConfig:
         for version in self.versions:
             if not version.replace('.', '').replace('-', '').isalnum():
                 errors.append(f"Invalid version format: {version}")
+
+        # A pinned pattern must name a tracked version, otherwise the collector
+        # would skip it on every version and it would never be queried.
+        for pattern, pinned_version in self.job_pattern_versions.items():
+            if not pattern:
+                errors.append("reportportal.job_patterns: mapping entries need a pattern")
+            if not pinned_version:
+                errors.append(f"reportportal.job_patterns: mapping entry '{pattern}' needs a version")
+            elif pinned_version not in self.versions:
+                errors.append(
+                    f"reportportal.job_patterns: version '{pinned_version}' for pattern "
+                    f"'{pattern}' is not in tracking.versions"
+                )
 
         return errors
 
