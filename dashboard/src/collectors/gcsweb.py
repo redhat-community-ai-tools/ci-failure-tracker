@@ -751,13 +751,34 @@ class GCSWebCollector(BaseCollector):
                      f"job(s) total")
         return exact + sorted(matched)
 
-    def _list_recent_prs(self, repo: str, max_prs: int = 30) -> List[str]:
+    def _pr_logs_bucket(self, public: bool) -> Optional[str]:
+        """Return the bucket that holds pr-logs for this mode.
+
+        private  -> the primary (private) bucket
+        public   -> the public bucket, or None when no public gcsweb
+                    instance is configured
+        """
+        if public:
+            if self._postsubmit_gcsweb:
+                return self._postsubmit_gcsweb['bucket']
+            return None
+        return self.BUCKET
+
+    def _list_recent_prs(self, repo: str, max_prs: int = 30, public: bool = False) -> List[str]:
         """List recent PR numbers under pr-logs/pull/{repo}/.
 
         Returns PR numbers sorted descending (most recent first), limited
-        to *max_prs*.
+        to *max_prs*. With *public*, the listing goes to the public bucket,
+        so PR jobs that ran on the public Prow can be discovered.
         """
-        path = f"/gcs/{self.BUCKET}/pr-logs/pull/{repo}/"
+        bucket = self._pr_logs_bucket(public)
+        if bucket is None:
+            logger.warning(
+                "[gcsweb] Skipping public pr-log source "
+                f"{repo}: no public gcsweb instance configured"
+            )
+            return []
+        path = f"/gcs/{bucket}/pr-logs/pull/{repo}/"
         links = self._list_directory(path)
 
         pr_numbers = []
@@ -770,14 +791,18 @@ class GCSWebCollector(BaseCollector):
         pr_numbers.sort(key=int, reverse=True)
         return pr_numbers[:max_prs]
 
-    def _list_pr_jobs(self, repo: str, pr_number: str, pattern: str) -> List[Dict[str, Any]]:
+    def _list_pr_jobs(self, repo: str, pr_number: str, pattern: str, public: bool = False) -> List[Dict[str, Any]]:
         """List jobs under a PR directory that match *pattern* (fnmatch).
 
         Returns list of dicts with job_name, build_id, and path keys --
         same shape as ``_list_job_runs`` output so ``_process_run_single_pass``
-        can consume them directly.
+        can consume them directly. With *public*, the paths are built from
+        the public bucket.
         """
-        pr_path = f"/gcs/{self.BUCKET}/pr-logs/pull/{repo}/{pr_number}/"
+        bucket = self._pr_logs_bucket(public)
+        if bucket is None:
+            return []
+        pr_path = f"/gcs/{bucket}/pr-logs/pull/{repo}/{pr_number}/"
         job_links = self._list_directory(pr_path)
 
         results = []
@@ -823,10 +848,14 @@ class GCSWebCollector(BaseCollector):
             repo = source.get('repo', '')
             pattern = source.get('job_pattern', '*')
             max_prs = source.get('max_prs', 30)
+            public = bool(source.get('public', False))
 
-            logger.info(f"[gcsweb] Scanning PR logs for repo={repo}, pattern={pattern}")
+            logger.info(
+                f"[gcsweb] Scanning PR logs for repo={repo}, "
+                f"pattern={pattern}, public={public}"
+            )
 
-            pr_numbers = self._list_recent_prs(repo, max_prs=max_prs)
+            pr_numbers = self._list_recent_prs(repo, max_prs=max_prs, public=public)
             if not pr_numbers:
                 logger.info(f"[gcsweb] No PRs found for repo={repo}")
                 continue
@@ -836,8 +865,15 @@ class GCSWebCollector(BaseCollector):
             # Collect runs from all PRs
             all_runs = []
             for pr_num in pr_numbers:
-                runs = self._list_pr_jobs(repo, pr_num, pattern)
+                runs = self._list_pr_jobs(repo, pr_num, pattern, public=public)
                 all_runs.extend(runs)
+
+            # Jobs discovered from the public bucket must be registered as
+            # public jobs, so _get_bucket_for_job() and friends route their
+            # artifact fetches to the public gcsweb instance.
+            if public:
+                for run in all_runs:
+                    self._public_jobs.add(run['job_name'])
 
             # Filter out already-collected builds
             new_runs = [

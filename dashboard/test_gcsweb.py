@@ -1934,3 +1934,146 @@ class TestResolvePatternsExactNames:
 
         mock_list.assert_called_once()
         assert 'periodic-ci-f7' in result
+
+
+class TestPublicPrLogSources:
+    """Tests for pr_log_sources entries with public: true.
+
+    OTE presubmits and their rehearsals run on the public Prow, so their
+    PR logs live in the public bucket. Public sources must list that bucket
+    and register the discovered jobs as public so artifact fetches follow.
+    Private sources must be unaffected.
+    """
+
+    def test_list_recent_prs_public_uses_public_bucket(self, collector_with_public_gcsweb):
+        links = [('/gcs/public-bucket/pr-logs/pull/repo/100/', '100/')]
+        with patch.object(collector_with_public_gcsweb, '_list_directory',
+                          return_value=links) as mock_list:
+            prs = collector_with_public_gcsweb._list_recent_prs(
+                'repo', max_prs=5, public=True)
+
+        assert prs == ['100']
+        assert mock_list.call_args[0][0].startswith(
+            '/gcs/public-bucket/pr-logs/pull/repo/')
+
+    def test_list_recent_prs_private_uses_private_bucket(self, collector_with_public_gcsweb):
+        """Negative: private sources keep using the private bucket."""
+        links = [('/gcs/private-bucket/pr-logs/pull/repo/100/', '100/')]
+        with patch.object(collector_with_public_gcsweb, '_list_directory',
+                          return_value=links) as mock_list:
+            prs = collector_with_public_gcsweb._list_recent_prs('repo', max_prs=5)
+
+        assert prs == ['100']
+        assert mock_list.call_args[0][0].startswith(
+            '/gcs/private-bucket/pr-logs/')
+
+    def test_list_recent_prs_public_without_public_instance(self, collector):
+        """Negative: a public source is skipped when no public gcsweb is configured."""
+        with patch.object(collector, '_list_directory') as mock_list:
+            prs = collector._list_recent_prs('repo', max_prs=5, public=True)
+
+        assert prs == []
+        mock_list.assert_not_called()
+
+    def test_list_pr_jobs_public_builds_public_paths(self, collector_with_public_gcsweb):
+        ote_job = ('pull-ci-openshift-windows-machine-config-operator'
+                   '-master-ote-aws-e2e-ote')
+        images_job = ('pull-ci-openshift-windows-machine-config-operator'
+                      '-master-images')
+        job_links = [
+            (f'/gcs/public-bucket/pr-logs/pull/repo/100/{ote_job}/',
+             f'{ote_job}/'),
+            (f'/gcs/public-bucket/pr-logs/pull/repo/100/{images_job}/',
+             f'{images_job}/'),
+        ]
+        build_links = [
+            (f'/gcs/public-bucket/pr-logs/pull/repo/100/{ote_job}/123/',
+             '123/'),
+        ]
+
+        def mock_list(path):
+            if path.endswith('/100/'):
+                return job_links
+            if ote_job in path:
+                return build_links
+            return []
+
+        with patch.object(collector_with_public_gcsweb, '_list_directory',
+                          side_effect=mock_list):
+            results = collector_with_public_gcsweb._list_pr_jobs(
+                'repo', '100', '*-ote-*', public=True)
+
+        # Negative: the images job does not match the pattern.
+        assert [r['job_name'] for r in results] == [ote_job]
+        assert results[0]['path'].startswith(
+            f'/gcs/public-bucket/pr-logs/pull/repo/100/{ote_job}/')
+
+    def test_list_pr_jobs_private_paths_unchanged(self, collector_with_public_gcsweb):
+        """Negative: private listing does not gain the public bucket."""
+        job_links = [
+            ('/gcs/private-bucket/pr-logs/pull/repo/100/some-winc-job/',
+             'some-winc-job/'),
+        ]
+        build_links = [
+            ('/gcs/private-bucket/pr-logs/pull/repo/100/some-winc-job/7/',
+             '7/'),
+        ]
+
+        def mock_list(path):
+            if path.endswith('/100/'):
+                return job_links
+            return build_links
+
+        with patch.object(collector_with_public_gcsweb, '_list_directory',
+                          side_effect=mock_list):
+            results = collector_with_public_gcsweb._list_pr_jobs(
+                'repo', '100', '*winc*')
+
+        assert results[0]['path'].startswith('/gcs/private-bucket/')
+
+    def test_collect_pr_sources_registers_public_jobs(self, collector_with_public_gcsweb):
+        ote_job = ('pull-ci-openshift-windows-machine-config-operator'
+                   '-master-ote-aws-e2e-ote')
+        public_run = {
+            'job_name': ote_job,
+            'build_id': '123',
+            'path': (f'/gcs/public-bucket/pr-logs/pull/repo/100/'
+                     f'{ote_job}/123'),
+            'timestamp': None,
+        }
+        private_run = {
+            'job_name': 'some-winc-job',
+            'build_id': '7',
+            'path': ('/gcs/private-bucket/pr-logs/pull/repo/200/'
+                     'some-winc-job/7'),
+            'timestamp': None,
+        }
+
+        with patch.object(
+                collector_with_public_gcsweb, '_list_recent_prs',
+                side_effect=lambda repo, max_prs=30, public=False:
+                    ['100'] if public else ['200']) as mock_prs, \
+            patch.object(
+                collector_with_public_gcsweb, '_list_pr_jobs',
+                side_effect=lambda repo, pr, pattern, public=False:
+                    [public_run] if public else [private_run]), \
+            patch.object(
+                collector_with_public_gcsweb, '_process_run_single_pass',
+                return_value=None):
+            collector_with_public_gcsweb._collect_pr_sources(
+                [
+                    {'repo': 'repo', 'job_pattern': '*-ote-*',
+                     'max_prs': 5, 'public': True},
+                    {'repo': 'repo', 'job_pattern': '*winc*', 'max_prs': 5},
+                ],
+                datetime.now() - timedelta(days=1),
+                datetime.now(),
+                skip_builds=set(),
+            )
+
+        assert ote_job in collector_with_public_gcsweb._public_jobs
+        # Negative: private runs are not registered as public jobs.
+        assert 'some-winc-job' not in collector_with_public_gcsweb._public_jobs
+        # The public source scanned in public mode, the private one did not.
+        assert [c.kwargs.get('public')
+                for c in mock_prs.call_args_list] == [True, False]
