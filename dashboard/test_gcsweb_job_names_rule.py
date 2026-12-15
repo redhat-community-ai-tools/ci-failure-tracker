@@ -47,6 +47,5 @@ class TestAgentsMdGcswebJobNamesRule:
         """Rule must state the no-wildcards constraint applies
         to both lists."""
         rule = _extract_rule()
-        assert 'both' in rule.lower() or (
-            re.search(r'(?<!public_)job_names', rule)
-            and 'public_job_names' in rule)
+        assert 'both' in rule.lower(), (
+            'Rule must explicitly state the constraint applies to both lists')

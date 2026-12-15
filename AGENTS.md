@@ -243,7 +243,7 @@ Most agent work targets the dashboard.
     returns 502 on the private bucket, blocking all collection (see
     issue #277). Exact names pass through `_resolve_patterns()` without
     any HTTP request. When adding new jobs, use `public_job_names` for
-    public-bucket OTE periodics and `job_names` for private-bucket jobs.
-    Append the exact Prow job name to the appropriate list. The
+    new OTE jobs (`job_names` is currently empty and private collection
+    is disabled). Append the exact Prow job name to the list. The
     `TestNoWildcardsInGcswebJobNames` test enforces this constraint on
     both lists.
