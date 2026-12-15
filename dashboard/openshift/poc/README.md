@@ -1,6 +1,6 @@
 # POC: Prow MCP Server Integration - Deployment Guide
 
-Deploy WINC Dashboard POC to test prow-mcp-server integration in isolated namespace.
+Deploy OTE Dashboard POC to test prow-mcp-server integration in isolated namespace.
 
 ## Overview
 
@@ -21,7 +21,7 @@ Both deployed to `winc-dashboard-poc` namespace, isolated from production instan
 ```bash
 # 1. Create POC namespace
 oc new-project winc-dashboard-poc \
-  --display-name="WINC Dashboard POC - Prow MCP" \
+  --display-name="OTE Dashboard POC - Prow MCP" \
   --description="Testing prow-mcp-server integration"
 
 # 2. Create secrets (reuse from production or create new)

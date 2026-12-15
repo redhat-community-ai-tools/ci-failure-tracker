@@ -28,8 +28,8 @@ The `config.yaml` is pre-configured for OTE tests with Prow GCS:
 collector:
   type: "prow-gcs"  # Using Prow GCS collector
   prow_gcs:
-    public_job_names:
-      # OTE periodic jobs (public bucket, no auth needed)
+    job_names:
+      # OTE periodic jobs
       - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-periodic"
       - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-tls-periodic"
       # ... see config.yaml for the full list

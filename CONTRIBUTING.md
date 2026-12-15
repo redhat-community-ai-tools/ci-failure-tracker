@@ -126,7 +126,7 @@ ci-failure-tracker/
 │   ├── config.yaml        # Main configuration (CUSTOMIZE THIS)
 │   └── dashboard.py       # CLI entry point
 ├── teams/                 # Team-specific configs for Jira bridge
-│   └── winc.yaml          # Example: Windows Containers team
+│   └── winc.yaml          # Example: Windows OTE team
 ├── ci_failure_tracker.py  # Jira bridge script
 └── README.md
 

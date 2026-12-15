@@ -150,7 +150,7 @@ ci-failure-tracker/
 │       ├── config_loader.py     # Team configuration loader
 │       └── jira_client.py       # Jira API client
 ├── teams/
-│   ├── winc.yaml               # WINC team configuration (example)
+│   ├── winc.yaml               # Windows OTE team configuration (example)
 │   └── README.md               # Team config documentation
 └── venv/                        # Python virtual environment
 ```
