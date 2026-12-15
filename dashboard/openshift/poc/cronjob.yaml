@@ -5,10 +5,9 @@ metadata:
   labels:
     app: winc-dashboard-poc
 spec:
-  # Run every ~110 minutes (1h50m) to ensure we don't miss jobs (Prow API keeps ~2 hours)
-  # Approximation: 00:00, 02:00, 04:00, 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00, 22:00
-  # and 01:00, 03:00, 05:00, 07:00, 09:00, 11:00, 13:00, 15:00, 17:00, 19:00, 21:00, 23:00
-  # Result: runs every hour (safest approach - ensures we never miss jobs)
+  # Trigger incremental collection hourly. The 31-day discovery window
+  # covers the 14-day and 30-day WMCO OTE periodics from release PR #90191,
+  # including a run missed during dashboard or cluster downtime.
   schedule: "0 * * * *"
 
   # Keep last 3 successful and 1 failed job
@@ -30,9 +29,12 @@ spec:
             - /bin/sh
             - -c
             - |
+              set -eu
               echo "Triggering POC dashboard data collection..."
-              curl -X POST http://winc-dashboard-poc:8080/api/trigger-collection \
+              curl --fail-with-body --silent --show-error \
+                -X POST http://winc-dashboard-poc:8080/api/trigger-collection \
                 -H "Content-Type: application/json" \
-                -d '{"days": 7}' \
-                --max-time 1800
+                -d '{"days": 31}' \
+                --max-time 60
+              echo
               echo "Collection triggered successfully"

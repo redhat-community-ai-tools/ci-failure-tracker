@@ -153,6 +153,15 @@ class TestVersionFilterAgainstShippedConfig:
                      'fbc-main-v10-22-aws-ipi-ovn-winc')
         assert _filter(names, '4.22', collector)
 
+    def test_52_selects_public_ote_periodics(
+            self, collector, gcsweb_config):
+        names = gcsweb_config['public_job_names']
+
+        selected = _filter(names, '5.2', collector,
+                           branch_map={'master': '5.2'})
+
+        assert set(selected) == set(names)
+
     def test_unknown_version_selects_nothing(self, collector, gcsweb_config):
         """Negative: an unconfigured version must yield no jobs so the
         caller raises a visible error instead of running unfiltered."""

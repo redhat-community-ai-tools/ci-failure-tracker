@@ -70,9 +70,9 @@ class TestScriptShape:
         assert 'merge-base --is-ancestor' in script_source
         assert '--commit="$HEAD_COMMIT"' in script_source
 
-    def test_refuses_dirty_config(self, script_source):
+    def test_refuses_staged_or_unstaged_dirty_config(self, script_source):
         assert 'ALLOW_DIRTY_CONFIG' in script_source
-        assert 'git diff --quiet' in script_source
+        assert 'git diff --quiet HEAD -- "$CONFIG_FILE"' in script_source
 
     def test_selects_pod_from_current_replica_set(self, script_source):
         assert 'deletionTimestamp' in script_source
@@ -80,6 +80,20 @@ class TestScriptShape:
 
     def test_skips_config_on_request(self, script_source):
         assert 'SKIP_CONFIG' in script_source
+
+    def test_applies_collector_cronjob(self, script_source):
+        assert 'CRONJOB_FILE' in script_source
+        assert 'apply -f "$CRONJOB_FILE"' in script_source
+
+    def test_rejects_staged_or_unstaged_dirty_cronjob(
+            self, script_source):
+        assert 'git diff --quiet HEAD -- "$CRONJOB_FILE"' in script_source
+
+    def test_applies_cronjob_after_verified_rollout(self, script_source):
+        verification = script_source.index(
+            'if [[ "$POD_IMAGE" != *"${DIGEST#sha256:}"* ]]')
+        cronjob_apply = script_source.index('apply -f "$CRONJOB_FILE"')
+        assert verification < cronjob_apply
 
 
 class TestGuide:

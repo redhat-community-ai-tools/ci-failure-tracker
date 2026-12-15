@@ -75,38 +75,8 @@ collector:
     # Job patterns to monitor (supports wildcards: * matches any characters)
     # These patterns match periodic, pull, and rehearse WINC jobs
     job_patterns:
-      # Periodic (nightly) jobs - all tracked versions
-      - "periodic-ci-openshift-openshift-tests-private-release-4.19-*-winc-*"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.20-*-winc-*"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-*-winc-*"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-*-winc-*"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.23-*-winc-*"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.0-*-winc-*"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.1-*-winc-*"
-      - "periodic-ci-openshift-openshift-tests-private-main-*-winc-*"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.2-*-winc-*"
-      - "periodic-ci-openshift-windows-machine-config-operator-release-4.19-*"
-      - "periodic-ci-openshift-windows-machine-config-operator-release-4.20-*"
-      - "periodic-ci-openshift-windows-machine-config-operator-release-4.21-*"
-      - "periodic-ci-openshift-windows-machine-config-operator-release-4.22-*"
-      - "periodic-ci-openshift-windows-machine-config-operator-release-4.23-*"
-      - "periodic-ci-openshift-windows-machine-config-operator-release-5.0-*"
-      - "periodic-ci-openshift-windows-machine-config-operator-release-5.1-*"
-      - "periodic-ci-openshift-windows-machine-config-operator-release-5.2-*"
-      # OTE periodics on the WMCO development branch (maps to 5.2 via
-      # branch_version_map). They do not exist yet; WINC-1985 adds them.
       - "periodic-ci-openshift-windows-machine-config-operator-master-ote-*"
-
-      # Pull request (presubmit) jobs
-      - "pull-ci-openshift-openshift-tests-private-*-winc-*"
-      - "pull-ci-openshift-windows-machine-config-operator-*-winc-*"
-      # OTE presubmit jobs on the WMCO development branch
       - "pull-ci-openshift-windows-machine-config-operator-master-ote-*"
-
-      # Rehearse jobs (test changes to CI config)
-      - "rehearse-*-periodic-ci-openshift-openshift-tests-private-*-winc-*"
-      - "rehearse-*-periodic-ci-openshift-windows-machine-config-operator-*"
-      - "rehearse-*-pull-ci-openshift-openshift-tests-private-*-winc-*"
       - "rehearse-*-pull-ci-openshift-windows-machine-config-operator-master-ote-*"
 
     # How many recent builds to fetch per job (default: 50)
@@ -120,6 +90,9 @@ collector:
     # Base URL (private instance for openshift-tests-private jobs)
     url: "https://gcsweb-qe-private-deck-ci.apps.ci.l2s4.p1.openshiftapps.com"
     bucket: "qe-private-deck"
+    # OTE jobs run entirely on standard public Prow. Keep the legacy source
+    # coordinates for backwards-compatible defaults, but do not probe or use it.
+    private_source_enabled: false
 
     # WINC job names from ../release repo (exact names from Prow).
     # IMPORTANT: Use exact names, NOT wildcards. Wildcard resolution
@@ -127,82 +100,21 @@ collector:
     # private bucket (see issue #277). Exact names pass through
     # _resolve_patterns() without any HTTP request.
     # To add new jobs: append the exact Prow job name below.
-    job_names:
+    # Legacy openshift-tests-private / -winc- jobs are retired.
+    job_names: []
 
-      # 4.19 WINC jobs
-      - "periodic-ci-openshift-openshift-tests-private-release-4.19-amd64-nightly-aws-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.19-amd64-nightly-azure-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.19-amd64-nightly-gcp-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.19-amd64-nightly-nutanix-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.19-amd64-nightly-vsphere-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.19-amd64-nightly-vsphere-ipi-proxy-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.19-amd64-nightly-vsphere-ipi-disconnected-ovn-winc-f28"
-
-      # 4.20 WINC jobs (aws/gcp/vsphere renamed to zstream per release#81832)
-      - "periodic-ci-openshift-openshift-tests-private-release-4.20-amd64-nightly-aws-ipi-ovn-winc-zstream-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.20-amd64-nightly-azure-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.20-amd64-nightly-gcp-ipi-ovn-winc-zstream-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.20-amd64-nightly-nutanix-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.20-amd64-nightly-vsphere-ipi-ovn-winc-zstream-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.20-amd64-nightly-vsphere-ipi-disconnected-ovn-winc-f28"
-
-      # 4.21 WINC jobs
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-nightly-aws-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-nightly-azure-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-nightly-gcp-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-nightly-nutanix-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-nightly-vsphere-ipi-ovn-winc-f14"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-nightly-vsphere-ipi-disconnected-ovn-winc-f28"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-nightly-4.21-upgrade-from-stable-4.20-aws-ipi-ovn-winc-f14"
-
-      # 4.22 WINC jobs
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nightly-aws-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nightly-aws-upi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nightly-azure-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nightly-gcp-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nightly-nutanix-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nightly-vsphere-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nightly-vsphere-ipi-proxy-ovn-winc-f28"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nightly-vsphere-ipi-disconnected-ovn-winc-f28"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nightly-4.22-upgrade-from-stable-4.21-aws-ipi-ovn-winc-f7"
-
-      # 4.23 WINC jobs
-      - "periodic-ci-openshift-openshift-tests-private-release-4.23-amd64-nightly-aws-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.23-amd64-nightly-azure-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.23-amd64-nightly-gcp-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.23-amd64-nightly-nutanix-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.23-amd64-nightly-vsphere-ipi-ovn-winc-f7"
-
-      # 5.0 WINC jobs
-      - "periodic-ci-openshift-openshift-tests-private-release-5.0-amd64-nightly-aws-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.0-amd64-nightly-azure-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.0-amd64-nightly-gcp-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.0-amd64-nightly-nutanix-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.0-amd64-nightly-vsphere-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.0-amd64-nightly-vsphere-ipi-disconnected-ovn-winc-zstream-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.0-amd64-nightly-vsphere-ipi-proxy-ovn-winc-f7"
-
-      # 5.1 WINC jobs
-      - "periodic-ci-openshift-openshift-tests-private-release-5.1-amd64-nightly-aws-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.1-amd64-nightly-azure-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.1-amd64-nightly-gcp-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.1-amd64-nightly-nutanix-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.1-amd64-nightly-vsphere-ipi-ovn-winc-f7"
-
-      # 5.2 WINC jobs (parked at cron 0 0 31 2 * until the OTE cutover,
-      # WINC-2212; listed so the dashboard sees them when they run)
-      - "periodic-ci-openshift-openshift-tests-private-release-5.2-amd64-nightly-aws-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.2-amd64-nightly-azure-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.2-amd64-nightly-gcp-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.2-amd64-nightly-vsphere-ipi-disconnected-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-release-5.2-amd64-nightly-aws-upi-ovn-winc-f7"
-
-      # main branch WINC jobs (maps to 5.1 via branch_version_map)
-      - "periodic-ci-openshift-openshift-tests-private-main-amd64-nightly-aws-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-main-amd64-nightly-azure-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-main-amd64-nightly-gcp-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-main-amd64-nightly-nutanix-ipi-ovn-winc-f7"
-      - "periodic-ci-openshift-openshift-tests-private-main-amd64-nightly-vsphere-ipi-ovn-winc-f7"
+    # Standard Prow OTE periodics added by openshift/release#90191.
+    # These exact names live in test-platform-results-public and run every
+    # 14 or 30 days. Keep them public so no private GCS token is sent.
+    public_job_names:
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-periodic"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-tls-periodic"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-upi-e2e-byoh-ote-periodic"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-upi-ote-periodic"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-azure-ipi-ote-periodic"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-gcp-ipi-ote-periodic"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-vsphere-ipi-ote-periodic"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-vsphere-proxy-e2e-ote-periodic"
 
     # Postsubmit FBC job discovery via GCS JSON API prefix listing.
     # Resolves matching job names at startup without listing the
@@ -210,6 +122,9 @@ collector:
     postsubmit_job_prefixes:
       - "branch-ci-openshift-windows-machine-config-operator-fbc-"
       - "branch-ci-openshift-windows-machine-config-operator-master-"
+    # The prefixes also match retired -winc- variants. Retain OTE only.
+    public_job_name_markers:
+      - "-ote"
 
     # PR log sources: scan pr-logs/ for rehearse and PR jobs
     # max_prs must cover several days of PR traffic, otherwise a PR's
@@ -220,21 +135,14 @@ collector:
     # the public Prow, so their presubmit logs and the rehearsals of the
     # OTE jobs from openshift/release PRs are only found there.
     pr_log_sources:
-      - repo: "openshift_release"
-        job_pattern: "*winc*"
-        max_prs: 200
-      - repo: "openshift_openshift-tests-private"
-        job_pattern: "*winc*"
-        max_prs: 60
-      # WMCO OTE presubmits (the ote variant jobs on PRs)
+      # WMCO OTE presubmits and rehearsals run on standard public Prow.
+      # "*-ote*" covers both middle and terminal OTE suffixes.
       - repo: "openshift_windows-machine-config-operator"
-        job_pattern: "*-ote-*"
+        job_pattern: "*-ote*"
         max_prs: 200
         public: true
-      # Rehearsals of the OTE jobs from openshift/release PRs. "-ote-" does
-      # not match promote-* or non-WMCO jobs.
       - repo: "openshift_release"
-        job_pattern: "*-ote-*"
+        job_pattern: "*-ote*"
         max_prs: 200
         public: true
 
@@ -271,6 +179,10 @@ collector:
       patterns:
         - '"version"\s*:\s*"(\d+\.\d+\.\d+-[0-9a-f]+)"'
         - 'operator\s+version\s+(\d+\.\d+\.\d+-[0-9a-f]+)'
+
+    # OTE test names can carry the Polarion ID as a structured bare number
+    # instead of an OCP-XXXXX token. The capture group is normalized to OCP-.
+    ote_test_id_pattern: 'Author:[^-]+-(?:[A-Za-z][A-Za-z0-9]*-)*(?:Critical|High|Medium|Low)-(\d{5})-'
 
   # prow_mcp configuration (POC - uses prow-mcp-server)
   prow_mcp:
@@ -334,7 +246,7 @@ tracking:
   # CUSTOMIZE: Test suite filter - only collect tests matching this pattern
   #
   # Examples for different teams:
-  #   - Windows Containers: "Windows_Containers"
+  #   - Windows OTE:        "sig-windows"
   #   - Networking:         "Networking"
   #   - Storage:            "Storage"
   #   - Leave empty to collect all tests (no filter)
@@ -342,13 +254,18 @@ tracking:
   # The filter checks if this string appears in the raw test name/description
   # before any processing. This helps exclude unrelated test suites.
   # ========================================================================
-  test_suite_filter: "Windows_Containers"
+  test_suite_filter: "sig-windows"
 
   # Source repository URL for Build Health commit links
   source_repo_url: "https://github.com/openshift/windows-machine-config-operator"
 
   # How many days to look back when collecting data
-  lookback_days: 30
+  lookback_days: 31
+
+  # Permanently delete retired OTP / -winc- data during collection. Literal
+  # markers use substring matching, not SQL wildcards; OTE rows are retained.
+  purge_job_name_markers:
+    - "-winc-"
 
   # ========================================================================
   # CUSTOMIZE: Blocklist - exclude specific test IDs from dashboard

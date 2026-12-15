@@ -444,3 +444,32 @@ class TestRouteTimeoutHeadroom:
         """The cluster router default is 30s, which would cut off every
         analysis, so the prod route must set it explicitly."""
         assert self._route_timeout("openshift/route.yaml") > 1800
+
+
+class TestCollectorCronJob:
+    """The POC collector must cover the longest OTE periodic cadence."""
+
+    @pytest.fixture
+    def cronjob(self):
+        with open('openshift/poc/cronjob.yaml') as handle:
+            return yaml.safe_load(handle)
+
+    def test_runs_hourly(self, cronjob):
+        assert cronjob['spec']['schedule'] == '0 * * * *'
+
+    def test_requests_31_day_collection_window(self, cronjob):
+        command = cronjob['spec']['jobTemplate']['spec']['template']['spec'][
+            'containers'][0]['command'][-1]
+        assert '"days": 31' in command
+
+    def test_http_errors_fail_the_cronjob(self, cronjob):
+        command = cronjob['spec']['jobTemplate']['spec']['template']['spec'][
+            'containers'][0]['command'][-1]
+        assert '--fail-with-body' in command
+        assert 'set -eu' in command
+
+    def test_readme_documents_ote_cadence(self):
+        with open('openshift/poc/README.md') as handle:
+            readme = handle.read()
+        assert '14-day and 30-day WMCO OTE periodics' in readme
+        assert 'scripts/deploy-poc.sh' in readme

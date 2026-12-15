@@ -202,6 +202,8 @@ class ReportPortalCollector(BaseCollector):
                     all_results.extend(results)
                 except Exception as e:
                     launch = futures[future]
+                    self.builds_with_failed_test_fetch.add(
+                        (launch['name'], str(launch['id'])))
                     logger.error(f"[reportportal] Error fetching tests for launch {launch['id']}: {e}")
 
         return all_results
@@ -397,6 +399,8 @@ class ReportPortalCollector(BaseCollector):
                 page += 1
 
             except Exception as e:
+                self.builds_with_failed_test_fetch.add(
+                    (launch['name'], str(launch['id'])))
                 logger.error(f"[reportportal] Error fetching test items for launch {launch['id']}: {e}")
                 break
 

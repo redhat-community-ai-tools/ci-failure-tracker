@@ -26,25 +26,13 @@ class TestVersion51InConfig:
         versions = config['tracking']['versions']
         assert '5.1' in versions
 
-    def test_version_5_1_in_gcsweb_job_names(self, config):
-        """gcsweb job_names includes a release-5.1 pattern."""
-        job_names = config['collector']['gcsweb']['job_names']
-        assert any('release-5.1' in j for j in job_names)
+    def test_version_5_1_is_derived_for_fbc_ote(self, config):
+        gcsweb = config['collector']['gcsweb']
 
-    def test_version_5_1_in_prow_gcs_openshift_tests_private(self, config):
-        """prow_gcs job_patterns includes openshift-tests-private 5.1."""
-        patterns = config['collector']['prow_gcs']['job_patterns']
-        assert any(
-            'openshift-tests-private-release-5.1' in p for p in patterns
-        )
-
-    def test_version_5_1_in_prow_gcs_wmco(self, config):
-        """prow_gcs job_patterns includes WMCO 5.1."""
-        patterns = config['collector']['prow_gcs']['job_patterns']
-        assert any(
-            'windows-machine-config-operator-release-5.1' in p
-            for p in patterns
-        )
+        assert gcsweb['fbc_default_version'] == '5.1'
+        assert (
+            'branch-ci-openshift-windows-machine-config-operator-fbc-'
+            in gcsweb['postsubmit_job_prefixes'])
 
 
 class TestBranchVersionMap:
@@ -72,6 +60,33 @@ class TestPostsubmitBucket:
         )
 
 
+class TestOteTestNameConfig:
+    """Config-driven checks for standard OTE test-name compatibility."""
+
+    def test_suite_filter_uses_sig_windows_marker(self, config):
+        assert config['tracking']['test_suite_filter'] == 'sig-windows'
+
+    def test_ote_test_id_pattern_matches_structured_name(self, config):
+        import re
+
+        pattern = config['collector']['gcsweb']['ote_test_id_pattern']
+        name = (
+            '[OTP][sig-windows] Windows_Containers '
+            'Author:rrasouli-Longduration-Smokerun-Medium-79100-'
+            'Test description'
+        )
+        match = re.search(pattern, name)
+
+        assert match is not None
+        assert match.group(1) == '79100'
+
+    def test_ote_test_id_pattern_rejects_unstructured_number(self, config):
+        import re
+
+        pattern = config['collector']['gcsweb']['ote_test_id_pattern']
+        assert re.search(pattern, '[sig-windows] retry after 20261 seconds') is None
+
+
 class TestNoWildcardsInGcswebJobNames:
     """Config-driven test: gcsweb job_names must not contain wildcards
     (AGENTS.md rule 25).
@@ -83,7 +98,9 @@ class TestNoWildcardsInGcswebJobNames:
 
     def test_no_wildcards_in_job_names(self, config):
         """No job name in gcsweb.job_names may contain * or ?."""
-        job_names = config['collector']['gcsweb']['job_names']
+        gcsweb = config['collector']['gcsweb']
+        job_names = (gcsweb['job_names'] +
+                     gcsweb.get('public_job_names', []))
         wildcards = [j for j in job_names if '*' in j or '?' in j]
         assert wildcards == [], (
             f"gcsweb job_names must use exact names, not wildcards "
@@ -91,60 +108,33 @@ class TestNoWildcardsInGcswebJobNames:
         )
 
 
-class TestGcswebJobNamesAreWincOnly:
-    """Config-driven test: all gcsweb job_names must be WINC jobs
-    (AGENTS.md rule 11).
+class TestOteOnlyJobConfiguration:
+    """Only standard public OTE jobs remain configured."""
 
-    The gcsweb collector is dedicated to WINC CI tracking; non-WINC
-    entries would pollute the dashboard with unrelated failures.
-    """
+    def test_private_job_names_are_empty(self, config):
+        assert config['collector']['gcsweb']['job_names'] == []
 
-    def test_all_job_names_contain_winc(self, config):
-        """Every gcsweb job name must contain '-winc-' to ensure only
-        WINC jobs are tracked."""
-        job_names = config['collector']['gcsweb']['job_names']
-        non_winc = [j for j in job_names if '-winc-' not in j]
-        assert non_winc == [], (
-            f"All gcsweb job_names must be WINC jobs (contain '-winc-'). "
-            f"Found non-WINC entries: {non_winc}"
-        )
+    def test_private_source_is_disabled(self, config):
+        assert config['collector']['gcsweb']['private_source_enabled'] is False
 
+    def test_public_discovery_requires_ote_marker(self, config):
+        markers = config['collector']['gcsweb']['public_job_name_markers']
+        assert markers == ['-ote']
 
-class TestDisconnectedJobInConfig:
-    """Config-driven test: disconnected job is listed in config.
+    def test_legacy_purge_marker_is_literal_and_specific(self, config):
+        markers = config['tracking']['purge_job_name_markers']
+        assert markers == ['-winc-']
+        assert '-winc-' in 'periodic-example-winc-f7'
+        assert '-winc-' not in 'periodic-example-wincidental-f7'
 
-    Validates that the disconnected job name reported in issue #249
-    is present as an exact entry in gcsweb job_names from config.yaml
-    (AGENTS.md rule 11). Also verifies version 5.0 and platform vsphere
-    are tracked.
-    """
+    def test_legacy_disconnected_job_is_removed(self, config):
+        serialized = str(config['collector']['gcsweb'])
+        assert 'openshift-tests-private' not in serialized
+        assert '-winc-' not in serialized
 
-    DISCONNECTED_JOB = (
-        'periodic-ci-openshift-openshift-tests-private-release-5.0-'
-        'amd64-nightly-vsphere-ipi-disconnected-ovn-winc-zstream-f7'
-    )
-
-    def test_disconnected_job_in_configured_job_names(self, config):
-        """The disconnected job name must be listed as an exact entry
-        in gcsweb job_names."""
-        job_names = config['collector']['gcsweb']['job_names']
-        assert self.DISCONNECTED_JOB in job_names, (
-            f"Job '{self.DISCONNECTED_JOB}' not found in "
-            f"gcsweb job_names in config.yaml"
-        )
-
-    def test_version_5_0_is_tracked(self, config):
-        """Version 5.0 (extracted from the disconnected job) must be
-        in tracking.versions."""
-        versions = config['tracking']['versions']
-        assert '5.0' in versions
-
-    def test_platform_vsphere_is_tracked(self, config):
-        """Platform vsphere (extracted from the disconnected job) must
-        be in tracking.platforms."""
-        platforms = config['tracking']['platforms']
-        assert 'vsphere' in platforms
-
+    def test_historical_version_and_platform_filters_remain(self, config):
+        assert '5.0' in config['tracking']['versions']
+        assert 'vsphere' in config['tracking']['platforms']
 
 
 class TestWmcoOteRollout:
@@ -173,13 +163,11 @@ class TestWmcoOteRollout:
             'openshift_release',
         }
         for source in public_sources.values():
-            assert source['job_pattern'] == '*-ote-*'
+            assert source['job_pattern'] == '*-ote*'
             assert source['max_prs'] >= 100
 
-        # Negative: the private -winc- sources must not be public.
-        private_sources = [s for s in sources if not s.get('public')]
-        assert private_sources
-        assert all(s['job_pattern'] == '*winc*' for s in private_sources)
+        assert all(source.get('public') for source in sources)
+        assert not any('winc' in source['job_pattern'] for source in sources)
 
     def test_ote_pattern_does_not_match_promote_jobs(self, config):
         import fnmatch
@@ -202,35 +190,55 @@ class TestWmcoOteRollout:
         assert not fnmatch.fnmatch(promote_job, pattern)
         assert not fnmatch.fnmatch(images_job, pattern)
 
-    def test_five_5_2_nightly_names_and_no_4_18(self, config):
-        job_names = config['collector']['gcsweb']['job_names']
+    def test_legacy_nightlies_are_removed(self, config):
+        gcsweb = config['collector']['gcsweb']
 
-        five_two = [name for name in job_names if '-5.2-' in name]
-        assert len(five_two) == 5
-        assert all(name.endswith('-ovn-winc-f7') for name in five_two)
-        expected_lanes = {
-            'aws-ipi-ovn-winc-f7',
-            'azure-ipi-ovn-winc-f7',
-            'gcp-ipi-ovn-winc-f7',
-            'vsphere-ipi-disconnected-ovn-winc-f7',
-            'aws-upi-ovn-winc-f7',
+        assert gcsweb['job_names'] == []
+        assert not any(
+            '-winc-' in name for name in gcsweb['public_job_names'])
+
+    def test_release_90191_public_periodics_are_exact(self, config):
+        public_jobs = config['collector']['gcsweb']['public_job_names']
+        expected = {
+            'periodic-ci-openshift-windows-machine-config-operator-master-'
+            'ote-aws-e2e-ote-periodic',
+            'periodic-ci-openshift-windows-machine-config-operator-master-'
+            'ote-aws-e2e-ote-tls-periodic',
+            'periodic-ci-openshift-windows-machine-config-operator-master-'
+            'ote-aws-upi-e2e-byoh-ote-periodic',
+            'periodic-ci-openshift-windows-machine-config-operator-master-'
+            'ote-aws-upi-ote-periodic',
+            'periodic-ci-openshift-windows-machine-config-operator-master-'
+            'ote-azure-ipi-ote-periodic',
+            'periodic-ci-openshift-windows-machine-config-operator-master-'
+            'ote-gcp-ipi-ote-periodic',
+            'periodic-ci-openshift-windows-machine-config-operator-master-'
+            'ote-vsphere-ipi-ote-periodic',
+            'periodic-ci-openshift-windows-machine-config-operator-master-'
+            'ote-vsphere-proxy-e2e-ote-periodic',
         }
-        actual_lanes = {name.split('amd64-nightly-')[1] for name in five_two}
-        assert actual_lanes == expected_lanes
 
-        # Negative: every 4.18 job name is gone.
-        assert not [name for name in job_names if '-4.18-' in name]
+        assert set(public_jobs) == expected
+        assert all('*' not in job and '?' not in job for job in public_jobs)
+        assert all(
+            'openshift-windows-machine-config-operator-master-ote-' in job
+            for job in public_jobs)
 
-    def test_prow_gcs_patterns_cover_ote_and_5_2_without_4_18(self, config):
+    def test_release_90191_deliberate_exclusions_stay_absent(self, config):
+        public_jobs = config['collector']['gcsweb']['public_job_names']
+
+        for excluded in ('nutanix', 'disconnected', 'csi-storage', 'multi-os'):
+            assert not any(excluded in job for job in public_jobs)
+
+    def test_prow_gcs_patterns_are_ote_only(self, config):
         patterns = config['collector']['prow_gcs']['job_patterns']
 
-        assert any(p == ('periodic-ci-openshift-windows-machine-config-operator'
-                         '-master-ote-*')
-                   for p in patterns)
-        assert any('release-5.2-' in p for p in patterns)
-
-        # Negative: the 4.18 patterns are gone.
-        assert not [p for p in patterns if '4.18' in p]
+        assert patterns
+        assert all('windows-machine-config-operator-master-ote-' in pattern
+                   for pattern in patterns)
+        assert not any('winc' in pattern for pattern in patterns)
+        assert not any('openshift-tests-private' in pattern
+                       for pattern in patterns)
 
     def test_postsubmit_prefix_covers_master_ote(self, config):
         prefixes = config['collector']['gcsweb']['postsubmit_job_prefixes']

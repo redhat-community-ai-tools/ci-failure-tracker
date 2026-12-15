@@ -49,8 +49,9 @@ Consequences:
   - refuses to run when `HEAD` is not on the source branch
     (`SOURCE_REMOTE`, default `upstream`; `SOURCE_BRANCH`, default
     `master`), so the image always comes from a pushed commit;
-  - refuses to publish a config file that differs from `HEAD`, unless
-    `ALLOW_DIRTY_CONFIG=1` is set, and prints a warning when it does;
+  - refuses to publish a config file or collector CronJob that differs
+    from `HEAD`, unless `ALLOW_DIRTY_CONFIG=1` is set, and prints a warning
+    when it does;
   - use `SKIP_CONFIG=1` to deploy code only.
 
 ## Before you deploy
@@ -80,21 +81,23 @@ Consequences:
 
 ## Deploying with the script
 
-`scripts/deploy-poc.sh` performs all five steps and verifies the result:
+`scripts/deploy-poc.sh` performs all six steps and verifies the result:
 
 1. Applies the ConfigMap from `dashboard/config.yaml`.
 2. Starts a build and waits for it, failing fast and printing the last log
    lines if the build ends in `Failed`, `Error` or `Cancelled`.
 3. Reads the build's image digest and tags it as `<stream>:latest`.
 4. Restarts the deployment and waits for the rollout to finish.
-5. Confirms the running pod's image matches the build digest, and prints
-   the route when `ROUTE_NAME` is set. The pod is taken from the current
-   ReplicaSet (no `deletionTimestamp`, `Ready=True`), so a terminating pod
-   from the previous ReplicaSet cannot cause a false failure.
+5. Confirms the running pod's image matches the build digest. The pod is
+   taken from the current ReplicaSet (no `deletionTimestamp`, `Ready=True`),
+   so a terminating pod from the previous ReplicaSet cannot cause a false
+   failure.
+6. Applies the collector CronJob only after the new dashboard pod is verified,
+   preventing the new schedule from triggering the previous image.
 
 Override targets through environment variables rather than editing the
 script: `NAMESPACE`, `BUILD_CONFIG`, `IMAGE_STREAM`, `CONFIGMAP`,
-`DEPLOYMENT`, `CONFIG_FILE`, `BUILD_TIMEOUT`, `ROLLOUT_TIMEOUT`,
+`DEPLOYMENT`, `CONFIG_FILE`, `CRONJOB_FILE`, `BUILD_TIMEOUT`, `ROLLOUT_TIMEOUT`,
 `SOURCE_REMOTE`, `SOURCE_BRANCH`, `EXPECTED_SERVER`, `ROUTE_NAME`,
 `SKIP_CONFIG`, `ALLOW_DIRTY_CONFIG`.
 

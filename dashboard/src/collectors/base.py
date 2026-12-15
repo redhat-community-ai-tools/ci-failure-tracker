@@ -89,6 +89,10 @@ class BaseCollector(ABC):
             config: Collector-specific configuration
         """
         self.config = config
+        # (job_name, build_id) tuples for builds whose test fetch failed.
+        # The save path skips these so an empty snapshot does not replace
+        # data already stored for the build.
+        self.builds_with_failed_test_fetch: set = set()
 
     @abstractmethod
     def collect_job_runs(
