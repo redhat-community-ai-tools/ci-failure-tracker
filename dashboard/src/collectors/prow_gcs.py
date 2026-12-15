@@ -360,6 +360,8 @@ class ProwGCSCollector(BaseCollector):
                     all_results.extend(results)
                     logger.info(f"[prow_gcs] Collected {len(results)} tests from {job_run.job_name}/{job_run.build_id}")
                 except Exception as e:
+                    self.builds_with_failed_test_fetch.add(
+                        (job_run.job_name, job_run.build_id))
                     logger.error(f"[prow_gcs] Error fetching tests for {job_run.job_name}: {e}")
 
         logger.info(f"[prow_gcs] Total test results collected: {len(all_results)}")
@@ -385,7 +387,7 @@ class ProwGCSCollector(BaseCollector):
                 # Fallback to default /logs/ path for jobs without URL
                 artifacts_url = f"{self.gcs_url}/logs/{job_run.job_name}/{job_run.build_id}/artifacts/"
 
-            junit_files = self._find_junit_files(artifacts_url)
+            junit_files = self._find_junit_files(artifacts_url, job_run)
 
             for junit_url in junit_files:
                 tests = self._parse_junit_xml(junit_url, job_run, test_names)
@@ -394,12 +396,22 @@ class ProwGCSCollector(BaseCollector):
             # JUnit XML already contains the test failure messages, no need to fetch build-log.txt
 
         except Exception as e:
+            self.builds_with_failed_test_fetch.add(
+                (job_run.job_name, job_run.build_id))
             logger.error(f"[prow_gcs] Error fetching test results for {job_run.job_name}/{job_run.build_id}: {e}")
 
         return results
 
-    def _find_junit_files(self, artifacts_url: str, max_depth: int = 5, current_depth: int = 0) -> List[str]:
-        """Find JUnit XML files in artifacts directory (recursive search up to 5 levels)"""
+    def _find_junit_files(
+            self, artifacts_url: str, job_run: Optional[JobRun] = None,
+            max_depth: int = 5, current_depth: int = 0
+    ) -> List[str]:
+        """Find JUnit XML files in artifacts directory (recursive search up to 5 levels).
+
+        A failed listing flags the build via *job_run* so the save path
+        keeps stored rows instead of replacing them with partial data.
+        A successful listing with no JUnit files is not a failure.
+        """
         junit_files = []
 
         if current_depth >= max_depth:
@@ -410,6 +422,9 @@ class ProwGCSCollector(BaseCollector):
             response = self.session.get(artifacts_url, timeout=30)
             if response.status_code != 200:
                 logger.warning(f"[prow_gcs] Non-200 response ({response.status_code}) from {artifacts_url}")
+                if job_run is not None:
+                    self.builds_with_failed_test_fetch.add(
+                        (job_run.job_name, job_run.build_id))
                 return junit_files
 
             html = response.text
@@ -469,11 +484,15 @@ class ProwGCSCollector(BaseCollector):
                         subdir_url = artifacts_url.rstrip('/') + '/' + match
 
                     # Recursively search subdirectory
-                    sub_files = self._find_junit_files(subdir_url, max_depth, current_depth + 1)
+                    sub_files = self._find_junit_files(
+                        subdir_url, job_run, max_depth, current_depth + 1)
                     junit_files.extend(sub_files)
 
         except Exception as e:
             logger.error(f"[prow_gcs] Error finding JUnit files at depth {current_depth} in {artifacts_url}: {e}")
+            if job_run is not None:
+                self.builds_with_failed_test_fetch.add(
+                    (job_run.job_name, job_run.build_id))
 
         return junit_files
 
@@ -489,6 +508,8 @@ class ProwGCSCollector(BaseCollector):
         try:
             response = self.session.get(junit_url, timeout=10)
             if response.status_code != 200:
+                self.builds_with_failed_test_fetch.add(
+                    (job_run.job_name, job_run.build_id))
                 return results
 
             root = ET.fromstring(response.content)
@@ -575,6 +596,8 @@ class ProwGCSCollector(BaseCollector):
 
         except Exception as e:
             logger.error(f"[prow_gcs] Error parsing JUnit XML {junit_url}: {e}")
+            self.builds_with_failed_test_fetch.add(
+                (job_run.job_name, job_run.build_id))
 
         return results
 

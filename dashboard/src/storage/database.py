@@ -3,14 +3,58 @@ SQLite database for storing historical test results and metrics
 """
 
 import logging
+import re
 import sqlite3
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 from pathlib import Path
 
-from collectors.base import JobRun, TestResult, TestStatus
+from collectors.base import JobRun, TestResult
 
 logger = logging.getLogger(__name__)
+
+# Explicit Polarion IDs like "OCP-60944" or "OCP-60944:author:desc".
+# The trailing \b rejects adjacent IDs such as "OCP-609440".
+_EXPLICIT_OCP_ID = re.compile(r'OCP-(\d{5})\b')
+# OTE metadata convention: Author:<owner>-<metadata>-<priority>-<ID>-<desc>
+_PRIORITY_OCP_ID = re.compile(r'-(?:Critical|High|Medium|Low)-(\d{5})-')
+
+
+def _normalized_test_identity(test_name: str) -> Optional[str]:
+    """Return the OCP-XXXXX identity of a testcase name, or None.
+
+    Handles explicit ``OCP-XXXXX`` names (with optional suffixes) and
+    the OTE metadata convention ``...-<priority>-<ID>-<description>``.
+    Names without a Polarion ID return None; adjacent IDs (e.g.
+    ``OCP-609440``) do not match.
+    """
+    match = _EXPLICIT_OCP_ID.search(test_name)
+    if match:
+        return f'OCP-{match.group(1)}'
+    match = _PRIORITY_OCP_ID.search(test_name)
+    if match:
+        return f'OCP-{match.group(1)}'
+    return None
+
+
+def _annotation_source(test_name: str, annotations: Dict[str, tuple]) -> Optional[str]:
+    """Return the stored key whose annotations apply to *test_name*.
+
+    An exact key match is authoritative. Otherwise the repaired name
+    and stored raw names are matched through their normalized OCP
+    identity, so annotations survive repair when a raw testcase name
+    such as ``Author:...-Medium-90117-Test`` is replaced by
+    ``OCP-90117``.
+    """
+    if test_name in annotations:
+        return test_name
+    identity = _normalized_test_identity(test_name)
+    if identity is None:
+        return None
+    for stored_name in annotations:
+        if _normalized_test_identity(stored_name) == identity:
+            return stored_name
+    return None
 
 
 class DashboardDatabase:
@@ -85,6 +129,20 @@ class DashboardDatabase:
                 log_url TEXT,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(test_name, job_name, build_id)
+            )
+        """)
+
+        # Snapshot normalization record - written when a build's
+        # testcase snapshot is fully replaced by the current collector.
+        # A recorded build is complete regardless of whether its rows
+        # contain raw testcase names (some testcases have no Polarion
+        # ID), so valid snapshots are not refetched every run while
+        # old snapshots that still need repair are retried once.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS snapshot_normalization (
+                job_name TEXT NOT NULL,
+                build_id TEXT NOT NULL,
+                PRIMARY KEY (job_name, build_id)
             )
         """)
 
@@ -345,17 +403,268 @@ class DashboardDatabase:
         self.conn.commit()
         return inserted
 
-    def get_existing_build_ids(self, job_names: List[str] = None) -> set:
-        """Return set of (job_name, build_id) tuples already stored."""
+    def replace_collected_builds(
+            self, job_runs: List[JobRun],
+            test_results: List[TestResult],
+            skip_builds: Optional[set] = None) -> tuple:
+        """Atomically replace collected build and testcase snapshots.
+
+        Repaired OTE builds can contain raw legacy names whose normalized
+        replacements have different unique keys. Delete every collected
+        build's old testcase rows before inserting the current snapshot so
+        recounts cannot include both forms. Duplicate normalized identities
+        keep the worst status, and retained manual/Jira annotations survive.
+        Error-status testcases count as failures, matching the collector.
+
+        Builds listed in *skip_builds* (as ``(job_name, build_id)`` tuples)
+        are left untouched: collectors use this to keep stored rows and
+        counts when a build's test fetch failed, so an empty snapshot
+        cannot erase earlier data.
+        """
+        severity = {
+            'unknown': 0,
+            'skipped': 1,
+            'passed': 2,
+            'failed': 3,
+            'error': 4,
+        }
+        deduplicated = {}
+        for result in test_results:
+            key = (result.job_name, result.build_id, result.test_name)
+            current = deduplicated.get(key)
+            if current is None:
+                deduplicated[key] = result
+                continue
+            current_severity = severity.get(current.status.value, 0)
+            result_severity = severity.get(result.status.value, 0)
+            if (result_severity > current_severity
+                    or (result_severity == current_severity
+                        and not current.error_message
+                        and result.error_message)):
+                deduplicated[key] = result
+
+        retained_results = list(deduplicated.values())
+        results_by_build = {}
+        for result in retained_results:
+            key = (result.job_name, result.build_id)
+            results_by_build.setdefault(key, []).append(result)
+
+        skip_builds = skip_builds or set()
         cursor = self.conn.cursor()
+        annotations_by_build = {}
+        skipped_builds = 0
+        try:
+            # Take the write lock before the first annotation read so a
+            # concurrent classification or Jira save cannot be overwritten
+            # by stale values reinserted from that read.
+            if not self.conn.in_transaction:
+                cursor.execute("BEGIN IMMEDIATE")
+            for run in job_runs:
+                key = (run.job_name, run.build_id)
+                if key in skip_builds:
+                    skipped_builds += 1
+                    continue
+                results = results_by_build.get(key, [])
+                cursor.execute("""
+                    SELECT test_name, manual_classification, classified_by,
+                           classification_timestamp, jira_issue_key
+                    FROM test_results
+                    WHERE job_name = ? AND build_id = ?
+                """, key)
+                annotations_by_build[key] = {
+                    row['test_name']: (
+                        row['manual_classification'], row['classified_by'],
+                        row['classification_timestamp'],
+                        row['jira_issue_key'])
+                    for row in cursor.fetchall()
+                }
+                cursor.execute(
+                    "DELETE FROM test_results "
+                    "WHERE job_name = ? AND build_id = ?", key)
+
+                total_tests = sum(
+                    result.status.value != 'skipped' for result in results)
+                passed_tests = sum(
+                    result.status.value == 'passed' for result in results)
+                failed_tests = sum(
+                    result.status.value in ('failed', 'error')
+                    for result in results)
+                skipped_tests = sum(
+                    result.status.value == 'skipped' for result in results)
+                pass_rate = (
+                    passed_tests / total_tests * 100
+                    if total_tests else 0.0)
+
+                cursor.execute("""
+                    INSERT OR REPLACE INTO job_runs (
+                        job_name, build_id, status, timestamp, duration_seconds,
+                        version, platform, total_tests, passed_tests,
+                        failed_tests, skipped_tests, pass_rate, job_url,
+                        job_type, operator_version
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    run.job_name, run.build_id, run.status.value,
+                    run.timestamp.isoformat(), run.duration_seconds,
+                    run.version, run.platform, total_tests, passed_tests,
+                    failed_tests, skipped_tests, pass_rate, run.job_url,
+                    getattr(run, 'job_type', None) or 'periodic',
+                    run.operator_version,
+                ))
+
+                # Record that this build's snapshot came from the
+                # current collector, so raw testcase names (testcases
+                # without a Polarion ID) do not mark the build
+                # incomplete forever.
+                cursor.execute(
+                    "INSERT OR REPLACE INTO snapshot_normalization "
+                    "(job_name, build_id) VALUES (?, ?)", key)
+
+            for result in retained_results:
+                key = (result.job_name, result.build_id)
+                if key in skip_builds:
+                    continue
+                build_annotations = annotations_by_build.get(key, {})
+                stored_name = _annotation_source(
+                    result.test_name, build_annotations)
+                if stored_name is None:
+                    annotations = (None, None, None, None)
+                else:
+                    annotations = build_annotations.get(
+                        stored_name, (None, None, None, None))
+                cursor.execute("""
+                    INSERT OR REPLACE INTO test_results (
+                        test_name, test_description, status, timestamp,
+                        duration_seconds, error_message, job_name, build_id,
+                        version, platform, job_url, log_url, job_type,
+                        manual_classification, classified_by,
+                        classification_timestamp, jira_issue_key
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    result.test_name, result.test_description,
+                    result.status.value, result.timestamp.isoformat(),
+                    result.duration_seconds, result.error_message,
+                    result.job_name, result.build_id, result.version,
+                    result.platform, result.job_url, result.log_url,
+                    getattr(result, 'job_type', None) or 'periodic',
+                    *annotations,
+                ))
+
+            self.conn.commit()
+            skipped_results = sum(
+                len(results_by_build.get(key, []))
+                for key in skip_builds & results_by_build.keys())
+            return (len(job_runs) - skipped_builds,
+                    len(retained_results) - skipped_results)
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    def reconcile_build_versions(self, version_for_operator) -> int:
+        """Align stored job and testcase versions with operator versions."""
+        cursor = self.conn.cursor()
+        cursor.execute("""
+            SELECT job_name, build_id, operator_version, version
+            FROM job_runs
+            WHERE operator_version IS NOT NULL
+        """)
+        updates = []
+        for row in cursor.fetchall():
+            version = version_for_operator(row['operator_version'])
+            if version and version != row['version']:
+                updates.append((
+                    version, row['job_name'], row['build_id']))
+
+        try:
+            for version, job_name, build_id in updates:
+                cursor.execute("""
+                    UPDATE job_runs SET version = ?
+                    WHERE job_name = ? AND build_id = ?
+                """, (version, job_name, build_id))
+                cursor.execute("""
+                    UPDATE test_results SET version = ?
+                    WHERE job_name = ? AND build_id = ?
+                """, (version, job_name, build_id))
+            self.conn.commit()
+            return len(updates)
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    def delete_job_data_containing(self, markers: List[str]) -> tuple:
+        """Permanently delete job and test rows containing a marker.
+
+        Markers are matched as literal substrings with SQLite ``instr``;
+        callers cannot inject LIKE wildcards. Returns deleted test and job
+        row counts.
+        """
+        markers = [marker for marker in markers if marker]
+        if not markers:
+            return 0, 0
+
+        condition = ' OR '.join('instr(job_name, ?) > 0' for _ in markers)
+        cursor = self.conn.cursor()
+        try:
+            cursor.execute(
+                f"DELETE FROM test_results WHERE {condition}", markers)
+            deleted_tests = cursor.rowcount
+            cursor.execute(
+                f"DELETE FROM job_runs WHERE {condition}", markers)
+            deleted_jobs = cursor.rowcount
+            cursor.execute(
+                f"DELETE FROM snapshot_normalization WHERE {condition}",
+                markers)
+            self.conn.commit()
+            return deleted_tests, deleted_jobs
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    def get_existing_build_ids(self, job_names: List[str] = None) -> set:
+        """Return builds whose retained test collection is complete.
+
+        Older OTE collection stored aggregate JUnit counts before applying
+        the suite filter, so some builds have nonzero ``total_tests`` but no
+        normalized OCP test rows. Exclude those builds from the incremental
+        skip set once so the current collector can repair them. A legitimate
+        zero-test build remains complete and is not retried indefinitely.
+
+        Builds recorded in ``snapshot_normalization`` were replaced by the
+        current collector and are complete even when their rows keep raw
+        testcase names (testcases without a Polarion ID); they are not
+        refetched every run.
+        """
+        cursor = self.conn.cursor()
+        query = """
+            SELECT jr.job_name, jr.build_id
+            FROM job_runs jr
+            WHERE (
+                jr.total_tests = 0
+                OR EXISTS (
+                    SELECT 1 FROM snapshot_normalization sn
+                    WHERE sn.job_name = jr.job_name
+                    AND sn.build_id = jr.build_id
+                )
+                OR (
+                    EXISTS (
+                        SELECT 1 FROM test_results tr
+                        WHERE tr.job_name = jr.job_name
+                        AND tr.build_id = jr.build_id
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1 FROM test_results tr
+                        WHERE tr.job_name = jr.job_name
+                        AND tr.build_id = jr.build_id
+                        AND tr.test_name NOT LIKE 'OCP-%'
+                    )
+                )
+            )
+        """
+        params = []
         if job_names:
             placeholders = ','.join('?' * len(job_names))
-            cursor.execute(
-                f"SELECT job_name, build_id FROM job_runs WHERE job_name IN ({placeholders})",
-                job_names
-            )
-        else:
-            cursor.execute("SELECT job_name, build_id FROM job_runs")
+            query += f" AND jr.job_name IN ({placeholders})"
+            params.extend(job_names)
+        cursor.execute(query, params)
         return {(row['job_name'], row['build_id']) for row in cursor.fetchall()}
 
     def get_daily_pass_rates(
@@ -432,7 +741,14 @@ class DashboardDatabase:
         """
         cursor = self.conn.cursor()
 
-        query = """
+        # Constrain the failure-sample subqueries to the requested
+        # platform so a platform-filtered row cannot carry sample
+        # fields from a different platform. Unfiltered queries keep
+        # cross-platform sampling.
+        sample_platform_filter = (
+            "                 AND tr2.platform = ?\n" if platform else "")
+
+        query = f"""
             SELECT
                 test_name,
                 MAX(test_description) as test_description,
@@ -440,58 +756,59 @@ class DashboardDatabase:
                 COUNT(*) as total_runs,
                 SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END) as passed_runs,
                 CAST(SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END) AS REAL) / COUNT(*) * 100 as pass_rate,
-                GROUP_CONCAT(DISTINCT CASE WHEN status = 'failed' THEN platform END) as failed_platforms,
+                GROUP_CONCAT(DISTINCT CASE WHEN status IN ('failed', 'error')
+                    THEN platform END) as failed_platforms,
                 (SELECT error_message FROM test_results tr2
                  WHERE tr2.test_name = test_results.test_name
                  AND tr2.version = test_results.version
-                 AND tr2.status = 'failed'
+                 AND tr2.status IN ('failed', 'error')
                  AND tr2.error_message IS NOT NULL
-                 AND tr2.timestamp >= ?
+{sample_platform_filter}                 AND tr2.timestamp >= ?
                  AND tr2.timestamp <= ?
                  ORDER BY tr2.timestamp DESC
                  LIMIT 1) as sample_error,
                 (SELECT platform FROM test_results tr2
                  WHERE tr2.test_name = test_results.test_name
                  AND tr2.version = test_results.version
-                 AND tr2.status = 'failed'
+                 AND tr2.status IN ('failed', 'error')
                  AND tr2.error_message IS NOT NULL
-                 AND tr2.timestamp >= ?
+{sample_platform_filter}                 AND tr2.timestamp >= ?
                  AND tr2.timestamp <= ?
                  ORDER BY tr2.timestamp DESC
                  LIMIT 1) as sample_error_platform,
                 (SELECT timestamp FROM test_results tr2
                  WHERE tr2.test_name = test_results.test_name
                  AND tr2.version = test_results.version
-                 AND tr2.status = 'failed'
+                 AND tr2.status IN ('failed', 'error')
                  AND tr2.error_message IS NOT NULL
-                 AND tr2.timestamp >= ?
+{sample_platform_filter}                 AND tr2.timestamp >= ?
                  AND tr2.timestamp <= ?
                  ORDER BY tr2.timestamp DESC
                  LIMIT 1) as sample_error_timestamp,
                 (SELECT job_name FROM test_results tr2
                  WHERE tr2.test_name = test_results.test_name
                  AND tr2.version = test_results.version
-                 AND tr2.status = 'failed'
+                 AND tr2.status IN ('failed', 'error')
                  AND tr2.error_message IS NOT NULL
-                 AND tr2.timestamp >= ?
+{sample_platform_filter}                 AND tr2.timestamp >= ?
                  AND tr2.timestamp <= ?
                  ORDER BY tr2.timestamp DESC
                  LIMIT 1) as sample_error_job_name,
                 (SELECT build_id FROM test_results tr2
                  WHERE tr2.test_name = test_results.test_name
                  AND tr2.version = test_results.version
-                 AND tr2.status = 'failed'
+                 AND tr2.status IN ('failed', 'error')
                  AND tr2.error_message IS NOT NULL
-                 AND tr2.timestamp >= ?
+{sample_platform_filter}                 AND tr2.timestamp >= ?
                  AND tr2.timestamp <= ?
                  ORDER BY tr2.timestamp DESC
                  LIMIT 1) as sample_error_build_id,
                 (SELECT job_url FROM test_results tr2
                  WHERE tr2.test_name = test_results.test_name
                  AND tr2.version = test_results.version
-                 AND tr2.status = 'failed'
+                 AND tr2.status IN ('failed', 'error')
                  AND tr2.error_message IS NOT NULL
-                 AND tr2.timestamp >= ?
+{sample_platform_filter}                 AND tr2.timestamp >= ?
                  AND tr2.timestamp <= ?
                  ORDER BY tr2.timestamp DESC
                  LIMIT 1) as sample_error_job_url,
@@ -508,14 +825,13 @@ class DashboardDatabase:
             AND test_name LIKE 'OCP-%'
         """
 
-        params = [start_date.isoformat(), end_date.isoformat(),
-                  start_date.isoformat(), end_date.isoformat(),
-                  start_date.isoformat(), end_date.isoformat(),
-                  start_date.isoformat(), end_date.isoformat(),
-                  start_date.isoformat(), end_date.isoformat(),
-                  start_date.isoformat(), end_date.isoformat(),
-                  start_date.isoformat(), end_date.isoformat(),
-                  start_date.isoformat(), end_date.isoformat()]
+        params: list = []
+        for _ in range(6):
+            if platform:
+                params.append(platform)
+            params.extend([start_date.isoformat(), end_date.isoformat()])
+        params.extend([start_date.isoformat(), end_date.isoformat()])
+        params.extend([start_date.isoformat(), end_date.isoformat()])
 
         if test_name:
             query += " AND test_name = ?"
@@ -744,7 +1060,7 @@ class DashboardDatabase:
                     classification_timestamp = datetime('now')
                 WHERE test_name = ?
                 AND version = ?
-                AND status = 'failed'
+                AND status IN ('failed', 'error')
             """, (classification, classified_by, test_name, version))
 
             self.conn.commit()
@@ -784,7 +1100,7 @@ class DashboardDatabase:
                 SET jira_issue_key = ?
                 WHERE test_name = ?
                 AND version = ?
-                AND status = 'failed'
+                AND status IN ('failed', 'error')
             """, (jira_issue_key, test_name, version))
 
             self.conn.commit()
@@ -855,7 +1171,7 @@ class DashboardDatabase:
             FROM test_results
             WHERE test_name = ?
             AND version = ?
-            AND status = 'failed'
+            AND status IN ('failed', 'error')
             AND timestamp >= datetime('now', ? || ' days')
             ORDER BY platform
         """, (test_name, version, f'-{days}'))
@@ -890,7 +1206,7 @@ class DashboardDatabase:
             FROM test_results
             WHERE test_name = ?
             AND version = ?
-            AND status = 'failed'
+            AND status IN ('failed', 'error')
             AND error_message IS NOT NULL
             AND error_message != ''
             AND timestamp >= datetime('now', ? || ' days')
@@ -982,7 +1298,7 @@ class DashboardDatabase:
                 SELECT job_name, build_id, test_name
                 FROM test_results
                 WHERE (job_name, build_id) IN (VALUES {placeholders})
-                AND status = 'failed'
+                AND status IN ('failed', 'error')
             """, batch_params)
 
             # Group results by (job_name, build_id)
@@ -1135,7 +1451,7 @@ class DashboardDatabase:
                 SELECT job_name, build_id, test_name
                 FROM test_results
                 WHERE (job_name, build_id) IN (VALUES {placeholders})
-                AND status = 'failed'
+                AND status IN ('failed', 'error')
             """, batch_params)
 
             for row in cursor.fetchall():
@@ -1250,16 +1566,16 @@ class DashboardDatabase:
                 COUNT(*) AS total_runs,
                 SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END)
                     AS passed_runs,
-                SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END)
-                    AS failed_runs,
+                SUM(CASE WHEN status IN ('failed', 'error')
+                    THEN 1 ELSE 0 END) AS failed_runs,
                 CAST(SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END)
                      AS REAL) / COUNT(*) * 100 AS pass_rate,
                 COUNT(DISTINCT platform) AS total_platforms,
-                COUNT(DISTINCT CASE WHEN status = 'failed'
+                COUNT(DISTINCT CASE WHEN status IN ('failed', 'error')
                       THEN platform END) AS failed_platforms,
-                GROUP_CONCAT(DISTINCT CASE WHEN status = 'failed'
+                GROUP_CONCAT(DISTINCT CASE WHEN status IN ('failed', 'error')
                              THEN platform END) AS failed_platform_list,
-                COUNT(DISTINCT CASE WHEN status = 'failed'
+                COUNT(DISTINCT CASE WHEN status IN ('failed', 'error')
                       THEN job_name || '|' || build_id END)
                     AS failed_build_count
             FROM test_results

@@ -23,7 +23,6 @@ import requests as http_requests
 from openpyxl import Workbook
 from openpyxl.chart import PieChart, Reference
 from openpyxl.styles import Font, Alignment, PatternFill
-from openpyxl.utils import get_column_letter
 
 from storage.database import DashboardDatabase
 from metrics.calculator import MetricsCalculator
@@ -302,8 +301,8 @@ def run_collection_background(db_path: str, config_file: str = 'config.yaml', da
             all_job_names.extend(postsubmit_patterns)
             # Include postsubmit jobs discovered by the collector
             # (from postsubmit_job_names and postsubmit_job_prefixes)
-            if hasattr(collector, 'postsubmit_jobs'):
-                all_job_names.extend(collector.postsubmit_jobs)
+            if hasattr(collector, 'public_jobs'):
+                all_job_names.extend(collector.public_jobs)
             if version_filter:
                 expanded_patterns = filter_jobs_by_version(
                     all_job_names,
@@ -336,7 +335,26 @@ def run_collection_background(db_path: str, config_file: str = 'config.yaml', da
         # Use single-pass incremental collection for gcsweb
         if collector_type == 'gcsweb' and hasattr(collector, 'collect_all'):
             db = DashboardDatabase(db_path)
-            skip_builds = db.get_existing_build_ids(expanded_patterns)
+            reconciled_versions = db.reconcile_build_versions(
+                collector.ocp_version_for_operator)
+            if reconciled_versions:
+                logger.info(
+                    "Reconciled OCP versions for %d stored build(s)",
+                    reconciled_versions)
+            purge_markers = config['tracking'].get(
+                'purge_job_name_markers', [])
+            deleted_tests, deleted_jobs = db.delete_job_data_containing(
+                purge_markers)
+            if deleted_tests or deleted_jobs:
+                logger.info(
+                    "Purged retired job data: %d test result(s), "
+                    "%d job run(s)", deleted_tests, deleted_jobs)
+            # The skip set covers every completed build, not only the
+            # expanded logs/ patterns: pr-logs/ presubmit and rehearsal
+            # builds have job names outside that list, and filtering the
+            # skip query by job name made them refetch on every run.
+            # Version and job filters stay on the candidate list.
+            skip_builds = db.get_existing_build_ids()
             logger.info(f"Incremental collection: {len(skip_builds)} builds already in DB")
             collection_status['progress'] = f'Found {len(skip_builds)} existing builds, collecting new...'
 
@@ -405,46 +423,17 @@ def run_collection_background(db_path: str, config_file: str = 'config.yaml', da
         collection_status['progress'] = f'Saving {len(job_runs)} job runs, {len(test_results)} test results...'
         logger.info("Saving to database...")
 
-        inserted_jobs = db.insert_job_runs(job_runs)
-        inserted_tests = db.insert_test_results(test_results)
+        # Builds whose test fetch failed keep their stored rows and
+        # counts: an empty snapshot must not replace earlier data.
+        skip_builds = getattr(
+            collector, 'builds_with_failed_test_fetch', None) or set()
+        if skip_builds:
+            logger.info(
+                f"Skipping replacement for {len(skip_builds)} build(s) "
+                "whose test collection failed")
 
-        # Update job_runs with actual test counts from test_results
-        logger.info("Updating job runs with test counts...")
-        db.conn.execute("""
-            UPDATE job_runs
-            SET
-                total_tests = (
-                    SELECT COUNT(*) FROM test_results
-                    WHERE test_results.job_name = job_runs.job_name
-                    AND test_results.build_id = job_runs.build_id
-                    AND test_results.status != 'skipped'
-                ),
-                passed_tests = (
-                    SELECT COUNT(*) FROM test_results
-                    WHERE test_results.job_name = job_runs.job_name
-                    AND test_results.build_id = job_runs.build_id
-                    AND test_results.status = 'passed'
-                ),
-                failed_tests = (
-                    SELECT COUNT(*) FROM test_results
-                    WHERE test_results.job_name = job_runs.job_name
-                    AND test_results.build_id = job_runs.build_id
-                    AND test_results.status = 'failed'
-                ),
-                skipped_tests = (
-                    SELECT COUNT(*) FROM test_results
-                    WHERE test_results.job_name = job_runs.job_name
-                    AND test_results.build_id = job_runs.build_id
-                    AND test_results.status = 'skipped'
-                )
-            WHERE EXISTS (
-                SELECT 1 FROM test_results
-                WHERE test_results.job_name = job_runs.job_name
-                AND test_results.build_id = job_runs.build_id
-            )
-        """)
-        db.conn.commit()
-        logger.info("Job runs updated with test counts")
+        inserted_jobs, inserted_tests = db.replace_collected_builds(
+            job_runs, test_results, skip_builds=skip_builds)
 
         # Close connection after write
         db.conn.close()
@@ -562,7 +551,8 @@ def _get_platform_stats(db, test_name, version, days=7):
     try:
         rows = db.execute_query("""
             SELECT platform,
-                   SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+                   SUM(CASE WHEN status IN ('failed', 'error')
+                       THEN 1 ELSE 0 END) AS failed,
                    COUNT(*) AS total
             FROM test_results
             WHERE test_name = ?
@@ -1322,7 +1312,7 @@ def create_app(db_path: str, config: dict = None, config_file: str = 'config.yam
             FROM test_results
             WHERE test_name = ?
             AND platform = ?
-            AND status = 'failed'
+            AND status IN ('failed', 'error')
             AND error_message IS NOT NULL
             AND timestamp >= datetime('now', ? || ' days')
         """
@@ -1645,7 +1635,7 @@ def create_app(db_path: str, config: dict = None, config_file: str = 'config.yam
                 WHERE test_name = ?
                 AND version = ?
                 AND platform = ?
-                AND status = 'failed'
+                AND status IN ('failed', 'error')
                 AND timestamp >= ? AND timestamp <= ?
                 ORDER BY timestamp DESC
                 LIMIT 1
@@ -1692,12 +1682,14 @@ def create_app(db_path: str, config: dict = None, config_file: str = 'config.yam
             cursor.execute("""
                 SELECT
                     SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END),
-                    SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN status IN ('failed', 'error')
+                        THEN 1 ELSE 0 END),
                     MAX(CASE WHEN status = 'passed' THEN timestamp END),
-                    MAX(CASE WHEN status = 'failed' THEN timestamp END)
+                    MAX(CASE WHEN status IN ('failed', 'error')
+                        THEN timestamp END)
                 FROM test_results
                 WHERE test_name = ? AND version = ?
-                AND status IN ('passed', 'failed')
+                AND status IN ('passed', 'failed', 'error')
                 AND timestamp >= ? AND timestamp <= ?
             """, (test_name, version, start_date.isoformat(),
                   end_date.isoformat()))
@@ -1762,7 +1754,7 @@ def create_app(db_path: str, config: dict = None, config_file: str = 'config.yam
             analysis['cached'] = False
             return jsonify(analysis)
 
-        except Exception as e:
+        except Exception:
             logger.exception('AI analysis failed for %s/%s', test_name, version)
             return jsonify({
                 'error': 'Analysis failed',
@@ -1838,25 +1830,39 @@ def create_app(db_path: str, config: dict = None, config_file: str = 'config.yam
             'ai_analysis': None
         }
 
-        # Get manual classification and Jira issue from test_results
+        # Get manual classification and Jira issue from test_results.
+        # Each field is looked up independently: a newer un-annotated
+        # ERROR row must not hide a classification or Jira key saved on
+        # an older failed row.
         cursor = db.conn.cursor()
 
         # Log query parameters for debugging
         logger.info(f"Fetching test data: test_name={test_name}, version={version}, platform={platform}")
 
         cursor.execute("""
-            SELECT manual_classification, jira_issue_key
-            FROM test_results
-            WHERE test_name = ?
-            AND version = ?
-            AND UPPER(platform) = UPPER(?)
-            AND status = 'failed'
-            ORDER BY timestamp DESC
-            LIMIT 1
-        """, (test_name, version, platform))
+            SELECT
+                (SELECT manual_classification FROM test_results
+                 WHERE test_name = ?
+                 AND version = ?
+                 AND UPPER(platform) = UPPER(?)
+                 AND status IN ('failed', 'error')
+                 AND manual_classification IS NOT NULL
+                 ORDER BY timestamp DESC
+                 LIMIT 1) AS manual_classification,
+                (SELECT jira_issue_key FROM test_results
+                 WHERE test_name = ?
+                 AND version = ?
+                 AND UPPER(platform) = UPPER(?)
+                 AND status IN ('failed', 'error')
+                 AND jira_issue_key IS NOT NULL
+                 AND jira_issue_key != ''
+                 ORDER BY timestamp DESC
+                 LIMIT 1) AS jira_issue_key
+        """, (test_name, version, platform,
+              test_name, version, platform))
 
         row = cursor.fetchone()
-        if row:
+        if row and (row[0] or row[1]):
             result['manual_classification'] = row[0]
             result['jira_issue_key'] = row[1]
             logger.info(f"Found test data: classification={row[0]}, jira_key={row[1]}")
@@ -2108,9 +2114,6 @@ def create_app(db_path: str, config: dict = None, config_file: str = 'config.yam
 
             # Add test data
             for row_num, test in enumerate(tests, 2):
-                # Extract test ID from test_name (e.g., "OCP-12345" or just use the name)
-                test_id = test['test_name'].split('-')[0] if '-' in test['test_name'] else test['test_name']
-
                 # Get the most recent NON-SKIPPED run to determine current status
                 # We exclude skipped tests from dashboard/export per team policy
                 query = """
@@ -2233,7 +2236,7 @@ def create_app(db_path: str, config: dict = None, config_file: str = 'config.yam
         """Export to Markdown with multiple tables"""
         output = io.StringIO()
 
-        output.write(f'# Dashboard Export\n\n')
+        output.write('# Dashboard Export\n\n')
         output.write(f'**Version:** {version}\n\n')
         output.write(f'**Time Range:** {days} days\n\n')
         output.write(f'**Generated:** {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}\n\n')

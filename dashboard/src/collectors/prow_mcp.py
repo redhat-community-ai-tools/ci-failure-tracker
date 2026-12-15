@@ -51,20 +51,32 @@ class ProwMCPCollector(BaseCollector):
             print(f"Health check failed: {e}")
             return False
 
-    def _call_mcp_tool(self, tool_name: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    def _call_mcp_tool(
+            self, tool_name: str, params: Dict[str, Any],
+            errors: Optional[List[str]] = None) -> Dict[str, Any]:
         """
         Call an MCP tool via HTTP
 
         MCP servers using SSE transport typically expose tools at:
         POST /mcp/tools/{tool_name}
+
+        Transport failures and error response bodies are recorded in
+        *errors* when given, so callers can distinguish a failed call
+        from a successful response with no data.
         """
         try:
             url = f"{self.mcp_server_url}/mcp/tools/{tool_name}"
             response = self.session.post(url, json=params, timeout=30)
             response.raise_for_status()
-            return response.json()
+            result = response.json()
+            if (errors is not None and isinstance(result, dict)
+                    and 'error' in result):
+                errors.append(f"tool returned error body: {tool_name}")
+            return result
         except Exception as e:
             print(f"Error calling MCP tool {tool_name}: {e}")
+            if errors is not None:
+                errors.append(f"tool call failed: {tool_name}")
             return {}
 
     def _extract_version_platform(self, job_name: str) -> tuple[str, str]:
@@ -235,6 +247,7 @@ class ProwMCPCollector(BaseCollector):
     ) -> List[TestResult]:
         """Fetch test results for a single job"""
         results = []
+        build_id = None
 
         try:
             version, platform = self._extract_version_platform(job_name)
@@ -255,11 +268,21 @@ class ProwMCPCollector(BaseCollector):
 
             build_id = job_info.get('build_id', job_info.get('id'))
 
-            # Get test failures from artifacts
+            # Get test failures from artifacts. A transport failure or
+            # error body must not erase stored results: flag the build
+            # so the save skips replacing it. A successful response
+            # with no failing tests is a valid empty snapshot and still
+            # replaces stored rows.
+            fetch_errors: List[str] = []
             failures = self._call_mcp_tool('get_test_failures_from_artifacts', {
                 'job_name': job_name,
                 'build_id': str(build_id)
-            })
+            }, errors=fetch_errors)
+
+            if fetch_errors:
+                self.builds_with_failed_test_fetch.add(
+                    (job_name, str(build_id)))
+                return results
 
             if not failures:
                 return []
@@ -310,6 +333,9 @@ class ProwMCPCollector(BaseCollector):
                 results.append(result)
 
         except Exception as e:
+            if build_id is not None:
+                self.builds_with_failed_test_fetch.add(
+                    (job_name, str(build_id)))
             print(f"Error fetching test results for {job_name}: {e}")
 
         return results

@@ -78,6 +78,7 @@ oc apply -f dashboard-serviceaccount.yaml
 oc apply -f dashboard-service.yaml
 oc apply -f dashboard-route.yaml
 oc apply -f dashboard-deployment.yaml
+oc apply -f cronjob.yaml
 
 # 7. Start dashboard POC build
 oc start-build winc-dashboard-poc
@@ -191,6 +192,18 @@ checks and debugging without TLS overhead. This matches the pattern in
   stuck in `ContainerCreating` while the old pod still holds the mount.
   `Recreate` terminates the old pod before starting the new one,
   avoiding this conflict.
+
+### Collector CronJob
+
+The collector CronJob runs hourly and requests a 31-day discovery window.
+This covers the 14-day and 30-day WMCO OTE periodics added by release PR
+#90191 and repairs a run missed during dashboard or cluster downtime. The
+endpoint starts collection asynchronously, so the CronJob only verifies that
+the trigger request was accepted; incremental collection skips complete builds.
+
+`scripts/deploy-poc.sh` applies `dashboard/openshift/poc/cronjob.yaml` only
+after the new image is rolled out and verified, so schedule and request-window
+changes cannot trigger the previous dashboard image.
 
 ## Updating ConfigMap After Config Changes
 

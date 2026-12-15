@@ -16,6 +16,7 @@
 #   CONFIGMAP        ConfigMap name              (default dashboard-config-poc)
 #   DEPLOYMENT       Deployment name             (default winc-dashboard-poc)
 #   CONFIG_FILE      config to publish           (default dashboard/config.yaml)
+#   CRONJOB_FILE     collector CronJob manifest  (default dashboard/openshift/poc/cronjob.yaml)
 #   BUILD_TIMEOUT    seconds to wait for build   (default 600)
 #   ROLLOUT_TIMEOUT  rollout status timeout      (default 180s)
 #   EXPECTED_SERVER  substring of the expected API server, as a guard
@@ -35,6 +36,7 @@ IMAGE_STREAM="${IMAGE_STREAM:-winc-dashboard-poc}"
 CONFIGMAP="${CONFIGMAP:-dashboard-config-poc}"
 DEPLOYMENT="${DEPLOYMENT:-winc-dashboard-poc}"
 CONFIG_FILE="${CONFIG_FILE:-dashboard/config.yaml}"
+CRONJOB_FILE="${CRONJOB_FILE:-dashboard/openshift/poc/cronjob.yaml}"
 BUILD_TIMEOUT="${BUILD_TIMEOUT:-600}"
 ROLLOUT_TIMEOUT="${ROLLOUT_TIMEOUT:-180s}"
 EXPECTED_SERVER="${EXPECTED_SERVER:-}"
@@ -56,6 +58,7 @@ REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null)" \
 cd "$REPO_ROOT"
 
 [[ -f "$CONFIG_FILE" ]] || die "config file not found: $CONFIG_FILE"
+[[ -f "$CRONJOB_FILE" ]] || die "CronJob file not found: $CRONJOB_FILE"
 
 HEAD_COMMIT="$(git rev-parse HEAD)"
 
@@ -66,13 +69,22 @@ git fetch --quiet "$SOURCE_REMOTE" "$SOURCE_BRANCH" \
 git merge-base --is-ancestor "$HEAD_COMMIT" FETCH_HEAD \
     || die "HEAD $HEAD_COMMIT is not on $SOURCE_REMOTE/$SOURCE_BRANCH; push it before deploying"
 
-if [[ "$SKIP_CONFIG" != "1" ]] && ! git diff --quiet -- "$CONFIG_FILE"; then
+if [[ "$SKIP_CONFIG" != "1" ]] && ! git diff --quiet HEAD -- "$CONFIG_FILE"; then
     if [[ "$ALLOW_DIRTY_CONFIG" != "1" ]]; then
         die "$CONFIG_FILE has uncommitted changes; the image is built from $HEAD_COMMIT.
      Commit them, deploy code only with SKIP_CONFIG=1, or set ALLOW_DIRTY_CONFIG=1
      to publish the working-tree config anyway."
     fi
     echo "warning: publishing uncommitted changes from $CONFIG_FILE"
+fi
+
+if ! git diff --quiet HEAD -- "$CRONJOB_FILE"; then
+    if [[ "$ALLOW_DIRTY_CONFIG" != "1" ]]; then
+        die "$CRONJOB_FILE has uncommitted changes; the image is built from $HEAD_COMMIT.
+     Commit the manifest or set ALLOW_DIRTY_CONFIG=1 to apply the
+     working-tree CronJob anyway."
+    fi
+    echo "warning: applying uncommitted changes from $CRONJOB_FILE"
 fi
 
 SERVER="$(oc whoami --show-server 2>/dev/null)" \
@@ -93,20 +105,20 @@ if [[ -n "$EXPECTED_SERVER" && "$SERVER" != *"$EXPECTED_SERVER"* ]]; then
 fi
 
 if [[ "$SKIP_CONFIG" == "1" ]]; then
-    echo "Step 1/5: skip ConfigMap refresh (SKIP_CONFIG=1)"
+    echo "Step 1/6: skip ConfigMap refresh (SKIP_CONFIG=1)"
 else
-    echo "Step 1/5: refresh ConfigMap $CONFIGMAP"
+    echo "Step 1/6: refresh ConfigMap $CONFIGMAP"
     oc -n "$NAMESPACE" create configmap "$CONFIGMAP" \
         --from-file="config.yaml=$CONFIG_FILE" \
         --dry-run=client -o yaml | oc -n "$NAMESPACE" apply -f -
 fi
 
-echo "Step 2/5: start build $BUILD_CONFIG"
+echo "Step 2/6: start build $BUILD_CONFIG"
 BUILD="$(oc -n "$NAMESPACE" start-build "$BUILD_CONFIG" \
     --commit="$HEAD_COMMIT" -o name)"
 echo "  started $BUILD"
 
-echo "Step 3/5: wait for build (timeout ${BUILD_TIMEOUT}s)"
+echo "Step 3/6: wait for build (timeout ${BUILD_TIMEOUT}s)"
 deadline=$((SECONDS + BUILD_TIMEOUT))
 while :; do
     phase="$(oc -n "$NAMESPACE" get "$BUILD" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
@@ -132,10 +144,10 @@ echo "  build complete"
 DIGEST="$(oc -n "$NAMESPACE" get "$BUILD" -o jsonpath='{.status.output.to.imageDigest}')"
 [[ -n "$DIGEST" ]] || die "build $BUILD produced no image digest"
 
-echo "Step 4/5: tag ${DIGEST} as ${IMAGE_STREAM}:latest"
+echo "Step 4/6: tag ${DIGEST} as ${IMAGE_STREAM}:latest"
 oc -n "$NAMESPACE" tag "${IMAGE_STREAM}@${DIGEST}" "${IMAGE_STREAM}:latest"
 
-echo "Step 5/5: roll out deployment/$DEPLOYMENT"
+echo "Step 5/6: roll out deployment/$DEPLOYMENT"
 oc -n "$NAMESPACE" rollout restart "deployment/$DEPLOYMENT"
 oc -n "$NAMESPACE" rollout status "deployment/$DEPLOYMENT" --timeout="$ROLLOUT_TIMEOUT"
 
@@ -150,17 +162,19 @@ POD="$(printf '%s\n' "$POD_ROWS" \
 POD_IMAGE="$(oc -n "$NAMESPACE" get pod "$POD" \
     -o jsonpath='{.status.containerStatuses[?(@.name=="dashboard")].imageID}')"
 
+if [[ "$POD_IMAGE" != *"${DIGEST#sha256:}"* ]]; then
+    echo "pod image does not match build digest $DIGEST" >&2
+    exit 1
+fi
+
+echo "Step 6/6: apply collector CronJob $CRONJOB_FILE"
+oc -n "$NAMESPACE" apply -f "$CRONJOB_FILE"
+
 echo
 echo "=== Deployment complete ==="
 echo "  pod:   $POD"
 echo "  image: $POD_IMAGE"
-
-if [[ "$POD_IMAGE" == *"${DIGEST#sha256:}"* ]]; then
-    echo "  image matches build $BUILD"
-else
-    echo "  pod image does not match build digest $DIGEST" >&2
-    exit 1
-fi
+echo "  image matches build $BUILD"
 
 if [[ -n "$ROUTE_NAME" ]]; then
     HOST="$(oc -n "$NAMESPACE" get route "$ROUTE_NAME" \

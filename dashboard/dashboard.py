@@ -116,7 +116,7 @@ def collect(ctx, days, dry_run):
     # Get lookback days
     lookback = days or config['tracking']['lookback_days']
 
-    console.print(f"\n[bold]CI Test Pass Rate Dashboard - Data Collection[/bold]")
+    console.print("\n[bold]CI Test Pass Rate Dashboard - Data Collection[/bold]")
     console.print(f"Data Source: {config['collector']['type']}")
     console.print(f"Lookback Period: {lookback} days")
 
@@ -156,8 +156,9 @@ def collect(ctx, days, dry_run):
         # Prow GCS uses job_patterns (supports wildcards)
         expanded_patterns = config['collector']['prow_gcs']['job_patterns']
     elif collector_type == 'gcsweb':
-        # gcsweb uses exact job names
-        expanded_patterns = config['collector']['gcsweb']['job_names']
+        # gcsweb uses exact private names plus configured/discovered public jobs
+        expanded_patterns = list(config['collector']['gcsweb']['job_names'])
+        expanded_patterns.extend(collector.public_jobs)
     else:
         console.print(f"[red]Error: Unknown collector type: {collector_type}[/red]")
         sys.exit(1)
@@ -279,7 +280,7 @@ def serve(ctx, host, port, debug):
     port = port or config['web']['port']
     debug = debug or config['web']['debug']
 
-    console.print(f"\n[bold]Starting CI Test Pass Rate Dashboard[/bold]")
+    console.print("\n[bold]Starting CI Test Pass Rate Dashboard[/bold]")
     console.print(f"Database: {db_path}")
     console.print(f"URL: http://{host}:{port}")
     console.print("\n[yellow]Press Ctrl+C to stop[/yellow]\n")
@@ -320,7 +321,7 @@ def stats(ctx, days):
     version_comp = calculator.get_version_comparison(days=days)
 
     if version_comp['versions']:
-        console.print(f"\n[bold]Pass Rates by Version:[/bold]")
+        console.print("\n[bold]Pass Rates by Version:[/bold]")
         table = Table()
         table.add_column("Version", style="cyan")
         table.add_column("Pass Rate", style="green")
@@ -339,7 +340,7 @@ def stats(ctx, days):
     test_rankings = calculator.get_test_rankings(days=days, limit=10)
 
     if test_rankings:
-        console.print(f"\n[bold]Top 10 Lowest Performing Tests:[/bold]")
+        console.print("\n[bold]Top 10 Lowest Performing Tests:[/bold]")
         table = Table()
         table.add_column("Rank", style="cyan")
         table.add_column("Test Name", style="yellow")

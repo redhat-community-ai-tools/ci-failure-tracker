@@ -50,11 +50,18 @@ class GCSWebLinkParser(HTMLParser):
 class GCSWebCollector(BaseCollector):
     """Collector for gcsweb web interface"""
 
+    DEFAULT_OTE_TEST_ID_PATTERN = (
+        r'Author:[^-]+-(?:[A-Za-z][A-Za-z0-9]*-)*'
+        r'(?:Critical|High|Medium|Low)-(\d{5})-'
+    )
+
     def __init__(self, config: Dict[str, Any]):
         super().__init__(config)
 
         self.GCSWEB_BASE_URL = config.get('url', 'https://gcsweb-qe-private-deck-ci.apps.ci.l2s4.p1.openshiftapps.com')
         self.BUCKET = config.get('bucket', 'qe-private-deck')
+        self._private_source_enabled = config.get(
+            'private_source_enabled', True)
 
         # Optional public gcsweb instance for postsubmit jobs from
         # public repos (e.g. test-platform-results bucket).
@@ -62,18 +69,26 @@ class GCSWebCollector(BaseCollector):
         # Set of job names resolved from the public bucket.
         self._public_jobs: set = set()
 
-        # Pre-register exact postsubmit job names as public.
-        for job in config.get('postsubmit_job_names', []):
-            if self._postsubmit_gcsweb:
-                self._public_jobs.add(job)
+        # Pre-register exact jobs that live in the public bucket. Keep the
+        # legacy postsubmit key for backwards compatibility.
+        for key in ('postsubmit_job_names', 'public_job_names'):
+            for job in config.get(key, []):
+                if self._postsubmit_gcsweb:
+                    self._public_jobs.add(job)
 
         # Resolve prefix-based postsubmit job discovery via GCS JSON API.
         # This avoids listing the entire logs/ directory (times out on
         # large public buckets) by using prefix+delimiter filtering.
         if self._postsubmit_gcsweb:
+            markers = config.get('public_job_name_markers', [])
             for prefix in config.get('postsubmit_job_prefixes', []):
                 discovered = self._resolve_prefix(
                     self._postsubmit_gcsweb['bucket'], prefix)
+                if markers:
+                    discovered = [
+                        job for job in discovered
+                        if any(marker in job for marker in markers)
+                    ]
                 self._public_jobs.update(discovered)
 
         self._token_expired_warned = False
@@ -91,10 +106,10 @@ class GCSWebCollector(BaseCollector):
         headers = {'User-Agent': 'CI-Dashboard-Collector/1.0'}
 
         api_token = config.get('api_token') or os.environ.get('API_KEY')
-        if api_token:
+        if api_token and self._private_source_enabled:
             headers['Authorization'] = f'Bearer {api_token}'
             logger.info("[gcsweb] Using API token for authentication")
-        else:
+        elif self._private_source_enabled:
             logger.warning("[gcsweb] No API token found - private gcsweb instances will return 403")
 
         self.session.headers.update(headers)
@@ -132,8 +147,8 @@ class GCSWebCollector(BaseCollector):
             return []
 
     @property
-    def postsubmit_jobs(self) -> List[str]:
-        """Return the set of discovered public postsubmit job names."""
+    def public_jobs(self) -> List[str]:
+        """Return configured and discovered public job names."""
         return sorted(self._public_jobs)
 
     @property
@@ -199,6 +214,29 @@ class GCSWebCollector(BaseCollector):
         """
         self.health_error = None
         self.health_warning = None
+
+        if not self._private_source_enabled:
+            if not self._postsubmit_gcsweb:
+                self.health_error = "No public GCS source configured"
+                return False
+            public_url = self._postsubmit_gcsweb['url']
+            public_bucket = self._postsubmit_gcsweb['bucket']
+            public_ok, public_error = self._check_source(
+                self._public_session, public_url, public_bucket,
+                token_hint=False)
+            self._public_gcsweb_available = public_ok
+            if public_ok:
+                return True
+            gcs_ok, gcs_error = self._check_public_bucket(public_bucket)
+            if gcs_ok:
+                logger.warning(
+                    "[gcsweb] Public GCSWeb unavailable (%s). "
+                    "Continuing through the public GCS API.", public_error)
+                return True
+            self.health_error = (
+                f"Public GCSWeb unavailable: {public_error}; "
+                f"public GCS API unavailable: {gcs_error}")
+            return False
 
         primary_ok, primary_error = self._check_source(
             self.session, self.GCSWEB_BASE_URL, self.BUCKET)
@@ -335,7 +373,8 @@ class GCSWebCollector(BaseCollector):
             return None
         return match.group(1), match.group(2)
 
-    def _list_public_gcs_directory(self, path: str) -> List[tuple]:
+    def _list_public_gcs_directory(
+            self, path: str, errors: Optional[List[str]] = None) -> List[tuple]:
         """List a public bucket directory through the GCS JSON API."""
         parsed = self._public_gcs_object(path)
         if not parsed:
@@ -380,9 +419,14 @@ class GCSWebCollector(BaseCollector):
             logger.warning(
                 f"[gcsweb] Error listing public GCS directory {path}: "
                 f"{exc}")
+            if errors is not None:
+                errors.append(f"directory listing failed: {path}")
             return []
 
-    def _fetch_public_gcs_file(self, path: str) -> Optional[bytes]:
+    def _fetch_public_gcs_file(
+            self, path: str, errors: Optional[List[str]] = None,
+            missing_ok: bool = False
+    ) -> Optional[bytes]:
         """Fetch an object directly from a configured public GCS bucket."""
         parsed = self._public_gcs_object(path)
         if not parsed:
@@ -395,8 +439,14 @@ class GCSWebCollector(BaseCollector):
             response.raise_for_status()
             return response.content
         except Exception as exc:
+            if (missing_ok and isinstance(exc, requests.HTTPError)
+                    and exc.response is not None
+                    and exc.response.status_code == 404):
+                return None
             logger.warning(f"[gcsweb] Error fetching public GCS file "
                            f"{path}: {exc}")
+            if errors is not None:
+                errors.append(f"file fetch failed: {path}")
             return None
 
     def _warn_token_expired(self, status_code: int, url: str):
@@ -430,6 +480,23 @@ class GCSWebCollector(BaseCollector):
                 'deck_url', 'https://prow.ci.openshift.org')
         return ('https://qe-private-deck-ci.apps.ci.l2s4.p1'
                 '.openshiftapps.com')
+
+    def ocp_version_for_operator(
+            self, operator_version: Optional[str]) -> Optional[str]:
+        """Map a WMCO operator version to its target OCP version."""
+        if not operator_version:
+            return None
+        match = re.match(r'^(\d+)\.(\d+)', operator_version)
+        if not match:
+            return None
+        wmco_major, wmco_minor = match.groups()
+        ocp_major = self.config.get('wmco_version_map', {}).get(wmco_major)
+        if ocp_major is None:
+            major = int(wmco_major)
+            if major <= 6:
+                return None
+            ocp_major = str(major - 6)
+        return f'{ocp_major}.{wmco_minor}'
 
     def job_version(self, job_name: str) -> str:
         """Return the OCP version a job name maps to.
@@ -491,7 +558,8 @@ class GCSWebCollector(BaseCollector):
 
         return metadata
 
-    def _list_directory(self, path: str) -> List[tuple]:
+    def _list_directory(
+            self, path: str, errors: Optional[List[str]] = None) -> List[tuple]:
         """
         List contents of a directory in gcsweb
 
@@ -499,7 +567,7 @@ class GCSWebCollector(BaseCollector):
         """
         if (self._is_public_path(path)
                 and self._public_gcsweb_available is False):
-            return self._list_public_gcs_directory(path)
+            return self._list_public_gcs_directory(path, errors)
 
         url = f"{self._get_base_url(path)}{path}"
         session = self._get_session(path)
@@ -508,6 +576,8 @@ class GCSWebCollector(BaseCollector):
             response = session.get(url, timeout=120)
             if response.status_code in (401, 403) and not self._is_public_path(path):
                 self._warn_token_expired(response.status_code, url)
+                if errors is not None:
+                    errors.append(f"directory access denied: {path}")
                 return []
             response.raise_for_status()
 
@@ -526,8 +596,10 @@ class GCSWebCollector(BaseCollector):
                 logger.warning(
                     f"[gcsweb] Public gcsweb listing failed for {path}: "
                     f"{e}; falling back to the GCS JSON API")
-                return self._list_public_gcs_directory(path)
+                return self._list_public_gcs_directory(path, errors)
             logger.warning(f"[gcsweb] Error listing directory {path}: {e}")
+            if errors is not None:
+                errors.append(f"directory listing failed: {path}")
             return []
 
     def _list_job_runs(
@@ -591,16 +663,22 @@ class GCSWebCollector(BaseCollector):
 
         return runs[:max_results]
 
-    def _fetch_file(self, path: str) -> Optional[bytes]:
+    def _fetch_file(
+            self, path: str, errors: Optional[List[str]] = None,
+            missing_ok: bool = False
+    ) -> Optional[bytes]:
         """Fetch a file from gcsweb.
 
         Returns None when the response is an HTML viewer page (gcsweb
         returns 200 OK with its directory-browser UI instead of 404
-        when a file does not exist).
+        when a file does not exist). With *missing_ok*, a confirmed
+        missing file (404 or the HTML viewer page) is not recorded as
+        an error; transient failures still are.
         """
         if (self._is_public_path(path)
                 and self._public_gcsweb_available is False):
-            return self._fetch_public_gcs_file(path)
+            return self._fetch_public_gcs_file(path, errors,
+                                               missing_ok=missing_ok)
 
         url = f"{self._get_base_url(path)}{path}"
         session = self._get_session(path)
@@ -609,22 +687,33 @@ class GCSWebCollector(BaseCollector):
             response = session.get(url, timeout=30)
             if response.status_code in (401, 403) and not self._is_public_path(path):
                 self._warn_token_expired(response.status_code, url)
+                if errors is not None:
+                    errors.append(f"file access denied: {path}")
                 return None
             response.raise_for_status()
             ct = response.headers.get('Content-Type', '')
             if 'text/html' in ct:
+                if errors is not None and not missing_ok:
+                    errors.append(f"file returned HTML: {path}")
                 return None
             if self._is_public_path(path):
                 self._public_gcsweb_available = True
             return response.content
         except Exception as e:
+            if (missing_ok and isinstance(e, requests.HTTPError)
+                    and e.response is not None
+                    and e.response.status_code == 404):
+                return None
             if self._is_public_path(path):
                 self._public_gcsweb_available = False
                 logger.warning(
                     f"[gcsweb] Public gcsweb fetch failed for {path}: "
                     f"{e}; falling back to the GCS media endpoint")
-                return self._fetch_public_gcs_file(path)
+                return self._fetch_public_gcs_file(path, errors,
+                                                   missing_ok=missing_ok)
             logger.warning(f"[gcsweb] Error fetching file {path}: {e}")
+            if errors is not None:
+                errors.append(f"file fetch failed: {path}")
             return None
 
     def _fetch_finished_json(self, run_path: str) -> Optional[Dict[str, Any]]:
@@ -637,12 +726,21 @@ class GCSWebCollector(BaseCollector):
                 return None
         return None
 
-    def _fetch_junit_xml_files(self, run_path: str) -> List[tuple]:
-        """Fetch and parse JUnit XML files for a job run (recursive search).
-        Returns list of (ET.Element, xml_file_path) tuples."""
+    def _fetch_junit_xml_files(
+            self, run_path: str) -> tuple[List[tuple], bool]:
+        """Fetch JUnit XML files and report snapshot completeness.
+
+        Returns ``(junit_files, collection_complete)``: junit_files is a
+        list of (ET.Element, file_path) tuples; collection_complete is
+        False when any listing or fetch error occurred. Callers that
+        ignore completeness can discard the second value.
+        """
         junit_files = []
-        self._find_xml_recursive(f"{run_path}/artifacts/", junit_files, depth=0, max_depth=6)
-        return junit_files
+        errors = []
+        self._find_xml_recursive(
+            f"{run_path}/artifacts/", junit_files, depth=0, max_depth=6,
+            errors=errors)
+        return junit_files, not errors
 
     def _derive_log_url(self, xml_path: str) -> str:
         """Derive the step-level build-log.txt URL from the JUnit XML path.
@@ -656,17 +754,19 @@ class GCSWebCollector(BaseCollector):
         step_dir = xml_path[:artifacts_idx] + '/artifacts/' + step_name
         return f"{self._get_base_url(xml_path)}{step_dir}/build-log.txt"
 
-    def _find_xml_recursive(self, path: str, results: list, depth: int, max_depth: int):
+    def _find_xml_recursive(
+            self, path: str, results: list, depth: int, max_depth: int,
+            errors: Optional[List[str]] = None):
         """Recursively search for XML test result files in artifacts.
         Appends (ET.Element, file_path) tuples to results."""
         if depth >= max_depth:
             return
 
-        links = self._list_directory(path)
+        links = self._list_directory(path, errors)
 
         for link_path, link_text in links:
             if link_text.endswith('.xml'):
-                content = self._fetch_file(link_path)
+                content = self._fetch_file(link_path, errors)
                 if content:
                     try:
                         root = ET.fromstring(content)
@@ -674,9 +774,17 @@ class GCSWebCollector(BaseCollector):
                             results.append((root, link_path))
                             logger.info(f"[gcsweb] Found JUnit XML: {link_text} at depth {depth}")
                     except ET.ParseError:
+                        if errors is not None:
+                            errors.append(f"invalid JUnit XML: {link_path}")
                         continue
+                elif content == b'' and errors is not None:
+                    # HTTP 200 with an empty body: the snapshot is
+                    # incomplete, not empty. Recording an error keeps the
+                    # stored rows from being replaced by a zero-test run.
+                    errors.append(f"empty JUnit XML: {link_path}")
             elif link_text.endswith('/') and link_text not in ('../', './'):
-                self._find_xml_recursive(link_path, results, depth + 1, max_depth)
+                self._find_xml_recursive(
+                    link_path, results, depth + 1, max_depth, errors)
 
     def _parse_junit_xml(self, junit_root: ET.Element, job_name: str, build_id: str, metadata: Dict[str, str], log_url: str = '', job_url: str = '', job_type: str = None) -> List[TestResult]:
         """Parse JUnit XML and extract test results"""
@@ -763,6 +871,25 @@ class GCSWebCollector(BaseCollector):
         """
         ocp_match = re.search(r'OCP-\d+', raw_name)
 
+        if not ocp_match:
+            pattern = self.config.get(
+                'ote_test_id_pattern', self.DEFAULT_OTE_TEST_ID_PATTERN)
+            try:
+                ote_match = re.search(pattern, raw_name)
+            except re.error:
+                logger.warning("[gcsweb] Invalid ote_test_id_pattern")
+                ote_match = None
+            if ote_match:
+                test_id = f"OCP-{ote_match.group(1)}"
+                description = raw_name[ote_match.end(1):]
+                description = re.sub(r'^[:\-\s]+', '', description)
+                description = re.sub(r'[:\-\s]*\[[\w-]+\]', '',
+                                     description)
+                # Strip separators again: removing a bracket tag that
+                # sat between the ID and the description leaves the
+                # dash that followed the tag (e.g. "90117-[tag]-desc").
+                return test_id, (description.strip(':- \t') or test_id)
+
         if ocp_match:
             test_id = ocp_match.group(0)
 
@@ -796,7 +923,9 @@ class GCSWebCollector(BaseCollector):
 
         return (raw_name.strip(), raw_name.strip())
 
-    def _fetch_operator_version_from_csv(self, run_path: str) -> Optional[str]:
+    def _fetch_operator_version_from_csv(
+            self, run_path: str, errors: Optional[List[str]] = None
+    ) -> Optional[str]:
         """Extract WMCO operator version from the ClusterServiceVersion artifact.
 
         The gather-extra CI step captures ``clusterserviceversions.json``
@@ -805,10 +934,13 @@ class GCSWebCollector(BaseCollector):
 
             {run_path}/artifacts/{chain_dir}/gather-extra/artifacts/clusterserviceversions.json
 
-        Returns the version string (e.g. "10.22.1") or None.
+        Returns the version string (e.g. "10.22.1") or None. A confirmed
+        missing CSV file is not an error; a failed read (listing or
+        fetch) is recorded in *errors* so callers can distinguish the
+        two and retry failed reads.
         """
         artifacts_path = f"{run_path}/artifacts/"
-        links = self._list_directory(artifacts_path)
+        links = self._list_directory(artifacts_path, errors)
 
         skip_dirs = {'build-resources', 'release'}
         for link_path, link_text in links:
@@ -819,7 +951,7 @@ class GCSWebCollector(BaseCollector):
                 continue
 
             csv_path = f"{link_path}gather-extra/artifacts/clusterserviceversions.json"
-            content = self._fetch_file(csv_path)
+            content = self._fetch_file(csv_path, errors, missing_ok=True)
             if not content:
                 continue
 
@@ -859,19 +991,24 @@ class GCSWebCollector(BaseCollector):
             return exact
 
         logger.info(f"[gcsweb] Resolving {len(wildcards)} wildcard pattern(s)...")
-        logs_path = f"/gcs/{self.BUCKET}/logs/"
-        all_jobs = self._list_directory(logs_path)
-
         matched = set()
-        for link_path, link_text in all_jobs:
-            job_dir = link_text.rstrip('/')
-            for pattern in wildcards:
-                if fnmatch.fnmatch(job_dir, pattern):
-                    matched.add(job_dir)
-                    break
+        if self._private_source_enabled:
+            logs_path = f"/gcs/{self.BUCKET}/logs/"
+            all_jobs = self._list_directory(logs_path)
 
-        logger.info(f"[gcsweb] Wildcard patterns matched {len(matched)} job(s) "
-                     f"in primary bucket")
+            for link_path, link_text in all_jobs:
+                job_dir = link_text.rstrip('/')
+                for pattern in wildcards:
+                    if fnmatch.fnmatch(job_dir, pattern):
+                        matched.add(job_dir)
+                        break
+
+            logger.info(f"[gcsweb] Wildcard patterns matched {len(matched)} job(s) "
+                        f"in primary bucket")
+        else:
+            logger.info(
+                "[gcsweb] Private source disabled; skipping primary "
+                "bucket wildcard resolution")
 
         # Also resolve against the public bucket when configured.
         if self._postsubmit_gcsweb:
@@ -908,6 +1045,8 @@ class GCSWebCollector(BaseCollector):
         if public:
             if self._postsubmit_gcsweb:
                 return self._postsubmit_gcsweb['bucket']
+            return None
+        if not self._private_source_enabled:
             return None
         return self.BUCKET
 
@@ -1219,6 +1358,21 @@ class GCSWebCollector(BaseCollector):
         deck_url = self._get_deck_url_for_bucket(bucket)
         return f"{deck_url}/view/gs/{bucket}/{relative}"
 
+    @staticmethod
+    def _count_test_results(results: List[TestResult]) -> tuple:
+        """Return total, passed, failed, and skipped retained tests.
+
+        Total excludes skipped tests, matching the counts stored by
+        ``replace_collected_builds``.
+        """
+        skipped = sum(r.status == TestStatus.SKIPPED for r in results)
+        total = len(results) - skipped
+        passed = sum(r.status == TestStatus.PASSED for r in results)
+        failed = sum(
+            r.status in (TestStatus.FAILED, TestStatus.ERROR)
+            for r in results)
+        return total, passed, failed, skipped
+
     def _process_run_single_pass(
         self,
         run: Dict[str, Any],
@@ -1235,8 +1389,6 @@ class GCSWebCollector(BaseCollector):
         pre-filter by date.
         """
         metadata = self._extract_metadata(run['job_name'])
-        if versions and metadata['version'] not in versions:
-            return None
         if platforms and metadata['platform'] not in platforms:
             return None
 
@@ -1256,33 +1408,45 @@ class GCSWebCollector(BaseCollector):
         if end_date and timestamp > end_date:
             return None
 
+        # The CSV operator version can override the name-derived OCP
+        # version (e.g. a master OTE run with WMCO 11.1.0 belongs to
+        # 5.1), so resolve the effective version before applying the
+        # requested version filter. The name-based version remains the
+        # fallback when the CSV has no usable operator version. A
+        # failed read is distinct from a confirmed missing CSV: saving
+        # the fallback version would pin the build to a possibly wrong
+        # OCP version forever, so the build is left for retry instead.
+        csv_errors: list = []
+        operator_version = self._fetch_operator_version_from_csv(
+            run['path'], errors=csv_errors)
+        if csv_errors:
+            logger.warning(
+                "[gcsweb] Operator CSV read failed for %s/%s; "
+                "leaving the build for retry",
+                run['job_name'], run['build_id'])
+            return None
+        operator_ocp_version = self.ocp_version_for_operator(operator_version)
+        effective_version = operator_ocp_version or metadata['version']
+        if versions and effective_version not in versions:
+            return None
+
         result_status = finished.get('result', 'UNKNOWN')
         status = self._map_status(result_status)
         job_type = self._derive_job_type(run['job_name'])
         job_url = self._build_job_url(run['path'])
 
-        junit_files = self._fetch_junit_xml_files(run['path'])
+        junit_files, collection_complete = self._fetch_junit_xml_files(
+            run['path'])
+        if not collection_complete:
+            logger.warning(
+                "[gcsweb] Incomplete JUnit snapshot for %s/%s; "
+                "leaving stored data unchanged for retry",
+                run['job_name'], run['build_id'])
+            return None
 
-        total_tests = 0
-        passed_tests = 0
-        failed_tests = 0
-        skipped_tests = 0
         all_results = []
 
         for junit_root, xml_path in junit_files:
-            all_suites = []
-            if junit_root.tag == 'testsuite':
-                all_suites.append(junit_root)
-            all_suites.extend(junit_root.findall('.//testsuite'))
-
-            for testsuite in all_suites:
-                if testsuite.findall('testsuite'):
-                    continue
-                total_tests += int(testsuite.get('tests', 0))
-                failed_tests += int(testsuite.get('failures', 0))
-                failed_tests += int(testsuite.get('errors', 0))
-                skipped_tests += int(testsuite.get('skipped', 0))
-
             log_url = self._derive_log_url(xml_path)
             results = self._parse_junit_xml(
                 junit_root, run['job_name'], run['build_id'], metadata,
@@ -1292,9 +1456,13 @@ class GCSWebCollector(BaseCollector):
                 r.timestamp = timestamp
             all_results.extend(results)
 
-        passed_tests = total_tests - failed_tests - skipped_tests
+        total_tests, passed_tests, failed_tests, skipped_tests = (
+            self._count_test_results(all_results))
 
-        operator_version = self._fetch_operator_version_from_csv(run['path'])
+        if operator_ocp_version:
+            metadata['version'] = operator_ocp_version
+            for result in all_results:
+                result.version = operator_ocp_version
 
         job_run = JobRun(
             job_name=run['job_name'],
@@ -1414,31 +1582,15 @@ class GCSWebCollector(BaseCollector):
             timestamp = run.get('timestamp') or datetime.now()
 
         # Fetch JUnit XML to count tests
-        junit_files = self._fetch_junit_xml_files(run['path'])
+        junit_files, _complete = self._fetch_junit_xml_files(run['path'])
 
-        total_tests = 0
-        passed_tests = 0
-        failed_tests = 0
-        skipped_tests = 0
-
+        retained_results = []
         for junit_root, _xml_path in junit_files:
-            # Collect all testsuite elements, including the root if it is one.
-            all_suites = []
-            if junit_root.tag == 'testsuite':
-                all_suites.append(junit_root)
-            all_suites.extend(junit_root.findall('.//testsuite'))
+            retained_results.extend(self._parse_junit_xml(
+                junit_root, run['job_name'], run['build_id'], metadata))
 
-            for testsuite in all_suites:
-                # Skip parent testsuites that contain child testsuites to
-                # avoid double-counting aggregated counts with children.
-                if testsuite.findall('testsuite'):
-                    continue
-                total_tests += int(testsuite.get('tests', 0))
-                failed_tests += int(testsuite.get('failures', 0))
-                failed_tests += int(testsuite.get('errors', 0))
-                skipped_tests += int(testsuite.get('skipped', 0))
-
-        passed_tests = total_tests - failed_tests - skipped_tests
+        total_tests, passed_tests, failed_tests, skipped_tests = (
+            self._count_test_results(retained_results))
 
         # Overall job status
         result = finished.get('result', 'UNKNOWN')
@@ -1543,7 +1695,7 @@ class GCSWebCollector(BaseCollector):
             timestamp = datetime.fromtimestamp(finished['timestamp'])
 
         # Fetch and parse JUnit XML
-        junit_files = self._fetch_junit_xml_files(run['path'])
+        junit_files, _complete = self._fetch_junit_xml_files(run['path'])
 
         all_results = []
         for junit_root, xml_path in junit_files:

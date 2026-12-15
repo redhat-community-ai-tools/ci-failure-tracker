@@ -200,6 +200,63 @@ class TestDatabaseOperatorVersion:
 # get_build_health tests
 # ---------------------------------------------------------------------------
 
+class TestGetTestData:
+    """Tests for /api/get-test-data annotation visibility."""
+
+    @pytest.fixture
+    def client_with_annotations(self, tmp_path):
+        """An older annotated FAILED row plus a newer un-annotated
+        ERROR row for the same test, version, and platform."""
+        from datetime import datetime, timedelta
+
+        db_path = str(tmp_path / 'test.db')
+        database = DashboardDatabase(db_path)
+
+        annotated = TestResult(
+            test_name='OCP-90117', test_description='test',
+            status=TestStatus.FAILED,
+            timestamp=datetime.now() - timedelta(hours=2),
+            duration_seconds=1, error_message='failed',
+            job_name='job-aws', build_id='1',
+            version='5.1', platform='aws',
+        )
+        database.insert_test_results([annotated])
+        database.save_manual_classification(
+            'OCP-90117', '5.1', classification='product_bug',
+            classified_by='reviewer')
+        database.save_jira_issue(
+            'OCP-90117', '5.1', jira_issue_key='WINC-1234')
+        newer_error = TestResult(
+            test_name='OCP-90117', test_description='test',
+            status=TestStatus.ERROR,
+            timestamp=datetime.now() - timedelta(hours=1),
+            duration_seconds=1, error_message='boom',
+            job_name='job-aws', build_id='2',
+            version='5.1', platform='aws',
+        )
+        database.insert_test_results([newer_error])
+
+        config_path = str(tmp_path / 'config.yaml')
+        with open(config_path, 'w') as f:
+            f.write('tracking:\n  versions: ["5.1"]\n  platforms: ["aws"]\n  blocklist: []\n')
+
+        app = create_app(db_path, config_file=config_path)
+        app.config['TESTING'] = True
+        with app.test_client() as client:
+            yield client
+
+        database.close()
+
+    def test_newer_error_row_does_not_hide_annotations(
+            self, client_with_annotations):
+        resp = client_with_annotations.post('/api/get-test-data', json={
+            'test_name': 'OCP-90117', 'version': '5.1', 'platform': 'aws'})
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data['manual_classification'] == 'product_bug'
+        assert data['jira_issue_key'] == 'WINC-1234'
+
+
 class TestGetBuildHealth:
     """Tests for DashboardDatabase.get_build_health."""
 
@@ -287,6 +344,41 @@ class TestGetBuildHealth:
         azure = [r for r in rows if r['platform'] == 'azure'][0]
         assert azure['passed_runs'] == 0  # status was FAILED
         assert azure['failed_runs'] == 1
+
+    def test_error_status_run_is_not_incomplete(self, tmp_path):
+        """A failed run whose only test row has status 'error' counts.
+
+        Before the fix, the health lookup filtered on status = 'failed'
+        only, so such a run was dropped as incomplete data.
+        """
+        from datetime import datetime
+
+        database = DashboardDatabase(str(tmp_path / 'test.db'))
+        database.insert_job_runs([
+            JobRun(
+                job_name='job-azure', build_id='1',
+                status=TestStatus.FAILED, timestamp=datetime.now(),
+                duration_seconds=100, version='4.22', platform='azure',
+                total_tests=2, passed_tests=0, failed_tests=2,
+                skipped_tests=0, operator_version='10.0.0-aaa111',
+            ),
+        ])
+        database.insert_test_results([
+            TestResult(
+                test_name='OCP-99902', test_description='Error failure',
+                status=TestStatus.ERROR, timestamp=datetime.now(),
+                duration_seconds=10, error_message='test error',
+                job_name='job-azure', build_id='1',
+                version='4.22', platform='azure',
+            ),
+        ])
+
+        rows = database.get_build_health(version='4.22', days=7)
+
+        azure = [r for r in rows if r['platform'] == 'azure']
+        assert len(azure) == 1
+        assert azure[0]['failed_runs'] == 1
+        database.close()
 
     def test_returns_first_seen_and_last_seen(self, db_with_data):
         """Each row includes first_seen and last_seen timestamps."""
@@ -1889,6 +1981,41 @@ class TestGetBuildHealthImpact:
         test_names = {r['test_name'] for r in rows}
         assert 'OCP-11111' in test_names
         assert 'OCP-33333' in test_names
+
+    def test_error_status_counts_as_failure(self, tmp_path):
+        """ERROR-status rows count toward failed_runs and failed builds."""
+        from datetime import datetime
+
+        database = DashboardDatabase(str(tmp_path / 'test.db'))
+        database.insert_job_runs([
+            JobRun(
+                job_name='job-aws', build_id='1',
+                status=TestStatus.FAILED, timestamp=datetime.now(),
+                duration_seconds=100, version='5.0', platform='aws',
+                total_tests=2, passed_tests=0, failed_tests=2,
+                skipped_tests=0, operator_version='11.0.0-aaa111',
+            ),
+        ])
+        database.insert_test_results([
+            TestResult(
+                test_name='OCP-44444', test_description='Error test',
+                status=TestStatus.ERROR, timestamp=datetime.now(),
+                duration_seconds=10, error_message='boom',
+                job_name='job-aws', build_id='1',
+                version='5.0', platform='aws',
+            ),
+        ])
+
+        rows = database.get_build_health_impact(
+            version='5.0', days=7, threshold=90.0)
+
+        assert len(rows) == 1
+        row = rows[0]
+        assert row['test_name'] == 'OCP-44444'
+        assert row['failed_runs'] == 1
+        assert row['failed_build_count'] == 1
+        assert row['failed_platform_list'] == ['aws']
+        database.close()
 
     def test_excludes_high_pass_rate_tests(self, db_with_impact_data):
         """Tests at or above threshold are excluded."""
