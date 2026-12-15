@@ -281,11 +281,13 @@ tracking:
 build_health:
   # Job name keywords to exclude from releasability calculation.
   # Jobs matching any of these keywords (case-insensitive substring match)
-  # are excluded from Build Health pass/fail counts. They test specific
-  # infrastructure scenarios (disconnected registries, proxies) whose
-  # failures do not indicate the WMCO build itself is broken.
+  # are excluded from Build Health pass/fail counts. Proxy jobs remain
+  # excluded: their failures trace to a known infrastructure issue
+  # (OCPBUGS-111093) and do not indicate the WMCO build itself is broken.
+  # Disconnected jobs are counted since the OTE suite tracks them as a
+  # supported platform scenario (issue #180 excluded them when only the
+  # private e2e jobs ran them; the OTE disconnected suite is stable).
   excluded_job_keywords:
-    - "disconnected"
     - "proxy"
 
   # Exclude specific test IDs from releasability calculation
