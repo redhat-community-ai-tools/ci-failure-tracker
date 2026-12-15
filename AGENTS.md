@@ -237,10 +237,13 @@ Most agent work targets the dashboard.
 
 
 28. **No wildcards in gcsweb job names.** The `collector.gcsweb.job_names`
-    list in `config.yaml` must contain exact Prow job names only — no
-    glob wildcards (`*`, `?`). Wildcard resolution requires listing
-    `/gcs/<bucket>/logs/` which returns 502 on the private bucket,
-    blocking all collection (see issue #277). Exact names pass through
-    `_resolve_patterns()` without any HTTP request. When adding new
-    jobs, append the exact Prow job name. The `TestNoWildcardsInGcswebJobNames`
-    test enforces this constraint.
+    and `collector.gcsweb.public_job_names` lists in `config.yaml` must
+    contain exact Prow job names only — no glob wildcards (`*`, `?`).
+    Wildcard resolution requires listing `/gcs/<bucket>/logs/` which
+    returns 502 on the private bucket, blocking all collection (see
+    issue #277). Exact names pass through `_resolve_patterns()` without
+    any HTTP request. When adding new jobs, use `public_job_names` for
+    new OTE jobs (`job_names` is currently empty and private collection
+    is disabled). Append the exact Prow job name to the list. The
+    `TestNoWildcardsInGcswebJobNames` test enforces this constraint on
+    both lists.
