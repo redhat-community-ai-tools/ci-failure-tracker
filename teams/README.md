@@ -76,7 +76,7 @@ tracking:
 
 ## Examples
 
-- **`winc.yaml`** - Windows Containers QE (pilot team) ✅
+- **`winc.yaml`** - Windows OTE QE (pilot team) ✅
 - **`storage.yaml.example`** - Storage QE example
 - **`template.yaml`** - Blank template with all options
 
@@ -203,7 +203,7 @@ Remove or rename your config file (add .disabled extension).
 
 Current teams using this tool:
 
-- ✅ **WINC** (Windows Containers) - Pilot team
+- ✅ **Windows OTE** - Pilot team
 - 🚧 **Storage** - Coming soon
 - 🚧 **Networking** - Coming soon
 - 💭 **Your Team?** - Add yourself!

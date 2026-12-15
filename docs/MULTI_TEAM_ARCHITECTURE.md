@@ -2,7 +2,7 @@
 
 ## Problem
 
-The CI failure tracker currently serves one team (Windows Containers QE). Other component teams need the same capability. Managers need a single view showing release readiness across all teams.
+The CI failure tracker currently serves one team (Windows OTE QE). Other component teams need the same capability. Managers need a single view showing release readiness across all teams.
 
 ## Architecture Overview
 
@@ -49,7 +49,7 @@ The `/api/team-status` endpoint returns a standardized JSON payload:
 ```json
 {
   "team": {
-    "name": "Windows Containers QE",
+    "name": "Windows OTE QE",
     "id": "winc",
     "dashboard_url": "https://winc-dashboard.apps.cluster.example.com"
   },
@@ -101,7 +101,7 @@ Registry format:
 ```yaml
 teams:
   - id: winc
-    name: "Windows Containers QE"
+    name: "Windows OTE QE"
     dashboard_url: "https://winc-dashboard.apps.cluster.example.com"
     service_url: "http://winc-dashboard.winc-dashboard.svc.cluster.local:8080"
 

@@ -9,7 +9,7 @@
 
 A complete **test pass rate dashboard** similar to Sippy but:
 - ✅ **Cleaner UI** - Less cluttered than Sippy's dense layout
-- ✅ **WINC-focused** - Shows only your Windows Container tests
+- ✅ **OTE-focused** - Shows only your Windows OTE tests
 - ✅ **Pluggable** - Easy to switch data sources
 - ✅ **Historical tracking** - SQLite database stores trends over time
 - ✅ **No Data Router dependency** - Direct access to test data
@@ -71,7 +71,7 @@ dashboard/
 
 **Pros:**
 - ✅ Already working
-- ✅ Has all WINC test data
+- ✅ Has all OTE test data
 - ✅ Easy to use
 
 **Config:**
@@ -110,7 +110,7 @@ https://storage.googleapis.com/origin-ci-test/
 
 ### 3. **gcsweb Collector** ✅ ACTIVE
 
-**Status:** Active with exact Prow WINC job names configured
+**Status:** Active with exact Prow OTE job names configured
 
 **Note:** Uses exact job names (not wildcards) because wildcard
 resolution requires listing `/gcs/<bucket>/logs/` which returns
@@ -165,7 +165,7 @@ export REPORTPORTAL_API_TOKEN="your-existing-token"
 
 **Need answers to:**
 1. ✅ Is gcsweb publicly accessible? **YES - confirmed**
-2. ❓ Exact WINC job names for gcsweb queries
+2. ❓ Exact OTE job names for gcsweb queries
 3. ❓ Is there a Prow REST API for job results?
 4. ❓ How do other teams query their test histories?
 
@@ -201,7 +201,7 @@ export REPORTPORTAL_API_TOKEN="your-existing-token"
 
 ### Short-term (This Week)
 - ⏳ **Wait for Ronnie's response** about Prow access
-- 🔲 Get exact WINC job names for gcsweb
+- 🔲 Get exact OTE job names for gcsweb
 - 🔲 Switch to gcsweb collector if preferred
 
 ### Future Enhancements
@@ -221,7 +221,7 @@ export REPORTPORTAL_API_TOKEN="your-existing-token"
 
 **Delivered:**
 - ✅ Dashboard tracks test health over configurable periods (7/14/30/60/90 days)
-- ✅ Similar to Sippy but cleaner, WINC-focused UI
+- ✅ Similar to Sippy but cleaner, OTE-focused UI
 - ✅ Uses Prow test histories (via ReportPortal for now, gcsweb when ready)
 - ✅ Shows pass rates, trends, and identifies problematic tests
 
@@ -282,11 +282,11 @@ Edit `config.yaml` to:
 - ⚠️ Prow GCS direct access (403 error)
 
 **Recommended action:**
-1. **Use gcsweb** — active collector with exact WINC job names configured
+1. **Use gcsweb** — active collector with exact OTE job names configured
 2. **Show manager** the working dashboard with 14-day test health trends
 
 ---
 
 **Built by:** Claude Code
-**For:** WINC QE Team
-**Purpose:** Track Windows Container test pass rates over time
+**For:** Windows OTE QE Team
+**Purpose:** Track Windows OTE test pass rates over time

@@ -1,55 +1,44 @@
 # How to Switch to Prow Artifacts (gcsweb)
 
-## Step 1: Get Exact WINC Job Names
+> **Note:** This guide has been superseded. The dashboard now collects
+> from OTE (Operator Test Environment) public periodic jobs instead of
+> the retired private jobs. OTE job names are already configured in
+> `config.yaml` under `gcsweb.public_job_names`. See the main
+> [README.md](README.md) for current setup instructions.
 
-You need the **exact job names** from Prow. Try these methods:
+## Step 1: Verify OTE Job Names
 
-### Method A: Run the search script
+The current OTE job names are pre-configured in `config.yaml`. To see
+the active list:
+
 ```bash
-./find_winc_jobs.sh
+grep -A 20 'public_job_names:' config.yaml
 ```
 
-### Method B: Check Prow manually
-1. Go to: https://prow.ci.openshift.org/
-2. Search for "winc" or "windows"
-3. Look for periodic jobs like:
-   - `periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-aws-winc-e2e`
-   - `periodic-ci-openshift-windows-machine-config-operator-release-4.22-aws-e2e`
-
-### Method C: Ask your team
-Message Ronnie or the WINC QE team for the complete list of periodic job names.
+These are exact Prow job names (no wildcards) from the
+`openshift/release` repo. If new OTE jobs are added upstream, append
+their exact names to the `public_job_names` list.
 
 ---
 
 ## Step 2: Update config.yaml
 
-Edit `config.yaml` and change:
+The collector is already configured for OTE jobs. If you need to
+adjust settings:
 
 ```yaml
 collector:
-  type: "gcsweb"  # Change from "reportportal" to "gcsweb"
+  type: "gcsweb"
 
   gcsweb:
-    url: "https://gcsweb-ci.apps.ci.l2s4.p1.openshiftapps.com"
-    bucket: "test-platform-results"
+    url: "https://gcsweb-qe-private-deck-ci.apps.ci.l2s4.p1.openshiftapps.com"
+    bucket: "qe-private-deck"
 
-    # ADD YOUR EXACT JOB NAMES HERE:
-    job_names:
-      # 4.21 jobs
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-aws-winc-e2e"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-gcp-winc-e2e"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-azure-winc-e2e"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-nutanix-winc-e2e"
-
-      # 4.22 jobs
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-aws-winc-e2e"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-gcp-winc-e2e"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-azure-winc-e2e"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nutanix-winc-e2e"
-
-      # WMCO jobs (if applicable) — use exact names, not wildcards
-      - "periodic-ci-openshift-windows-machine-config-operator-release-4.21-aws-e2e"
-      - "periodic-ci-openshift-windows-machine-config-operator-release-4.22-aws-e2e"
+    # OTE periodic jobs (public bucket, no auth needed)
+    public_job_names:
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-periodic"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-tls-periodic"
+      # ... see config.yaml for the full list
 
     max_builds_per_job: 50
     max_workers: 5
@@ -76,9 +65,6 @@ rm data/dashboard.db
 ```bash
 # Activate virtual environment
 source venv/bin/activate
-
-# Test gcsweb connection
-./test_gcsweb.py
 
 # Collect data (dry run first)
 ./dashboard.py collect --days 14 --dry-run
@@ -107,11 +93,11 @@ Open: http://localhost:8080
 
 | Feature | gcsweb | ReportPortal |
 |---------|--------|--------------|
-| **Authentication** | None (public) | API token required |
+| **Authentication** | None for OTE public jobs | API token required |
 | **VPN Required** | No | Yes |
 | **Data Source** | Prow artifacts directly | ReportPortal aggregation |
 | **Coverage** | All Prow jobs | Only jobs reported to RP |
-| **Setup** | Just need job names | Need token + VPN |
+| **Setup** | Pre-configured OTE job names | Need token + VPN |
 
 ---
 
@@ -125,18 +111,17 @@ Open: http://localhost:8080
 ### "Connection timeout"
 - gcsweb might be slow with large directories
 - Reduce `max_builds_per_job` to 20-30
-- Focus on recent versions only (4.22)
 
 ### "Need exact job names"
-- Cannot use wildcards like `*-winc-*`
+- Cannot use wildcards (see issue #277)
 - Must be complete job name
-- Ask team or check Prow UI
+- Check `config.yaml` for the current list
 
 ---
 
 ## Quick Test
 
-Once you have job names, test a single job:
+Test a single job from the configured list:
 
 ```bash
 # Edit config.yaml to have just ONE job name for testing

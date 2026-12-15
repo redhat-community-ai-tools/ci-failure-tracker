@@ -68,7 +68,7 @@ collector:
   prow_mcp:
     server_url: "http://prow-mcp-server:3000"  # MCP server endpoint
     job_names:
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-nightly-aws-ipi-ovn-winc-f7"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-periodic"
       - ...
     max_workers: 5
 ```
@@ -115,7 +115,7 @@ cd dashboard/openshift/poc/
 
 # Create POC namespace
 oc new-project winc-dashboard-poc \
-  --display-name="WINC Dashboard POC - Prow MCP" \
+  --display-name="OTE Dashboard POC - Prow MCP" \
   --description="Testing prow-mcp-server integration"
 
 # Create secrets
@@ -160,7 +160,7 @@ oc get route winc-dashboard-poc -o jsonpath='{.spec.host}'
 **Configuration is pre-set:**
 - Collector type: `prow_mcp`
 - MCP server URL: `http://prow-mcp-server:3000`
-- Job names: Same WINC periodic jobs as production
+- Job names: Same OTE periodic jobs as production
 - Branch: `poc-prow-mcp`
 - Fork: `rrasouli/prow-mcp-server` (with amd64 fix)
 
@@ -178,7 +178,7 @@ curl http://localhost:3000/health
 # Try calling an MCP tool
 curl -X POST http://localhost:3000/mcp/tools/get_latest_job_run \
   -H "Content-Type: application/json" \
-  -d '{"job_name": "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nightly-aws-ipi-ovn-winc-f7"}'
+  -d '{"job_name": "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-periodic"}'
 ```
 
 ### 2. Test Dashboard Collection
@@ -332,4 +332,4 @@ If POC has issues:
 ## Contact
 
 - POC Branch: `poc-prow-mcp`
-- Questions: @rrasouli (WinC team)
+- Questions: @rrasouli (Windows OTE team)
