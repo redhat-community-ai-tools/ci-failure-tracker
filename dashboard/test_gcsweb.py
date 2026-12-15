@@ -227,6 +227,22 @@ class TestDiagnosticLogging:
             for msg in caplog.messages
         )
 
+    def test_list_job_runs_sorts_prow_ids_newest_first(self, collector):
+        """Direct GCS listings are ascending, but collection needs newest runs."""
+        links = [
+            ('/gcs/test/logs/job/2132579106888355840/',
+             '2132579106888355840/'),
+            ('/gcs/test/logs/job/2132579522699071488/',
+             '2132579522699071488/'),
+        ]
+        with patch.object(collector, '_list_directory', return_value=links):
+            runs = collector._list_job_runs(
+                'some-job', datetime.min, datetime.now(), max_results=1)
+
+        assert [run['build_id'] for run in runs] == [
+            '2132579522699071488',
+        ]
+
     def test_list_directory_logs_warning_on_error(self, collector, caplog):
         """_list_directory should log a warning (not print) on HTTP errors."""
         mock_response = MagicMock()
@@ -1187,7 +1203,9 @@ class TestHealthCheckRetry:
             result = collector.health_check()
 
         assert result is False
-        assert 'Connection refused' in collector.health_error
+        assert collector.health_error == (
+            'Cannot reach GCSWeb at https://example.com')
+        assert 'Connection refused' not in collector.health_error
         mock_get.assert_called_once()
 
     def test_health_check_logs_retry_attempts(self, collector, caplog):
@@ -1279,7 +1297,10 @@ class TestHealthCheckDegradedSource:
                           return_value=self._response(500)), \
                 patch.object(collector_with_public_gcsweb
                              ._public_session, 'get',
-                             return_value=self._response(503)):
+                             return_value=self._response(503)), \
+                patch.object(collector_with_public_gcsweb,
+                             '_check_public_bucket',
+                             return_value=(False, 'GCS API HTTP 503')):
             result = collector_with_public_gcsweb.health_check()
 
         assert result is False
@@ -1288,6 +1309,24 @@ class TestHealthCheckDegradedSource:
         assert '500' in error
         assert '503' in error
         assert 'public source also unavailable' in error
+
+    def test_gcs_api_fallback_when_both_gcsweb_sources_are_down(
+            self, collector_with_public_gcsweb):
+        """Public collection continues when its bucket is directly readable."""
+        collector = collector_with_public_gcsweb
+        with patch.object(collector.session, 'get',
+                          return_value=self._response(503)), \
+                patch.object(collector._public_session, 'get',
+                             return_value=self._response(503)), \
+                patch.object(collector, '_check_public_bucket',
+                             return_value=(True, None)) as check_bucket:
+            result = collector.health_check()
+
+        assert result is True
+        assert collector.health_error is None
+        assert 'public GCS API' in collector.health_warning
+        assert collector._public_gcsweb_available is False
+        check_bucket.assert_called_once_with('public-bucket')
 
     def test_private_403_falls_through_to_public(
             self, collector_with_public_gcsweb):
@@ -1313,11 +1352,127 @@ class TestHealthCheckDegradedSource:
                           return_value=self._response(500)), \
                 patch.object(collector_with_public_gcsweb
                              ._public_session, 'get',
-                             return_value=self._response(403)):
+                             return_value=self._response(403)), \
+                patch.object(collector_with_public_gcsweb,
+                             '_check_public_bucket',
+                             return_value=(False, 'GCS API HTTP 403')):
             result = collector_with_public_gcsweb.health_check()
 
         assert result is False
         assert 'API_KEY' not in collector_with_public_gcsweb.health_error
+
+
+class TestPublicGCSFallback:
+    """Tests for direct public GCS access when gcsweb returns 5xx."""
+
+    @staticmethod
+    def _json_response(payload):
+        response = MagicMock()
+        response.status_code = 200
+        response.json.return_value = payload
+        return response
+
+    def test_directory_listing_uses_json_api_and_paginates(
+            self, collector_with_public_gcsweb):
+        collector = collector_with_public_gcsweb
+        collector._public_gcsweb_available = False
+        first = self._json_response({
+            'prefixes': [
+                'logs/example-job/2132579106888355840/',
+            ],
+            'items': [
+                {'name': 'logs/example-job/finished.json'},
+                {'name': 'logs/example-job/nested/not-immediate.txt'},
+            ],
+            'nextPageToken': 'next-page',
+        })
+        second = self._json_response({
+            'prefixes': [
+                'logs/example-job/2132579522699071488/',
+            ],
+        })
+
+        with patch.object(collector._public_session, 'get',
+                          side_effect=[first, second]) as mock_get:
+            links = collector._list_directory(
+                '/gcs/public-bucket/logs/example-job/')
+
+        assert links == [
+            ('/gcs/public-bucket/logs/example-job/2132579106888355840/',
+             '2132579106888355840/'),
+            ('/gcs/public-bucket/logs/example-job/finished.json',
+             'finished.json'),
+            ('/gcs/public-bucket/logs/example-job/2132579522699071488/',
+             '2132579522699071488/'),
+        ]
+        assert mock_get.call_count == 2
+        assert mock_get.call_args_list[0].kwargs['params'] == {
+            'prefix': 'logs/example-job/',
+            'delimiter': '/',
+            'maxResults': 1000,
+        }
+        assert mock_get.call_args_list[1].kwargs['params']['pageToken'] == (
+            'next-page')
+
+    def test_gcsweb_503_falls_back_to_json_api(
+            self, collector_with_public_gcsweb):
+        collector = collector_with_public_gcsweb
+        failed = MagicMock()
+        failed.status_code = 503
+        failed.raise_for_status.side_effect = RuntimeError('HTTP 503')
+        direct_links = [('/gcs/public-bucket/logs/job/123/', '123/')]
+
+        with patch.object(collector._public_session, 'get',
+                          return_value=failed), \
+                patch.object(collector, '_list_public_gcs_directory',
+                             return_value=direct_links) as direct:
+            links = collector._list_directory(
+                '/gcs/public-bucket/logs/job/')
+
+        assert links == direct_links
+        assert collector._public_gcsweb_available is False
+        direct.assert_called_once_with('/gcs/public-bucket/logs/job/')
+
+    def test_file_fetch_uses_public_media_endpoint(
+            self, collector_with_public_gcsweb):
+        collector = collector_with_public_gcsweb
+        collector._public_gcsweb_available = False
+        response = MagicMock()
+        response.content = b'<testsuite />'
+
+        with patch.object(collector._public_session, 'get',
+                          return_value=response) as mock_get:
+            content = collector._fetch_file(
+                '/gcs/public-bucket/logs/job/123/artifacts/'
+                'junit results.xml')
+
+        assert content == b'<testsuite />'
+        url = mock_get.call_args.args[0]
+        assert url == (
+            'https://storage.googleapis.com/public-bucket/logs/job/123/'
+            'artifacts/junit%20results.xml')
+        assert mock_get.call_args.kwargs['timeout'] == 30
+
+    def test_private_paths_do_not_use_public_gcs_fallback(
+            self, collector_with_public_gcsweb):
+        collector = collector_with_public_gcsweb
+        collector._public_gcsweb_available = False
+        response = MagicMock()
+        response.status_code = 200
+        response.text = (
+            '<a href="/gcs/private-bucket/logs/job/123/">123/</a>')
+
+        with patch.object(collector.session, 'get',
+                          return_value=response), \
+                patch.object(collector, '_list_public_gcs_directory') \
+                as direct:
+            links = collector._list_directory(
+                '/gcs/private-bucket/logs/job/')
+
+        assert links == [
+            ('/gcs/private-bucket/logs/job/123/', '123/'),
+        ]
+        direct.assert_not_called()
 
 
 class TestFbcPrefixBreadth:

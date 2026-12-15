@@ -13,10 +13,11 @@ import time
 import fnmatch
 import logging
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import List, Dict, Any, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from html.parser import HTMLParser
+from urllib.parse import quote
 
 import requests
 
@@ -102,6 +103,10 @@ class GCSWebCollector(BaseCollector):
         self._public_session.headers.update({
             'User-Agent': 'CI-Dashboard-Collector/1.0'
         })
+        # None until probed, then records whether public gcsweb should be
+        # used. When it is down, public bucket reads fall back to the GCS
+        # JSON/media APIs instead of retrying a known-broken frontend.
+        self._public_gcsweb_available: Optional[bool] = None
 
     @staticmethod
     def _resolve_prefix(bucket: str, prefix: str) -> List[str]:
@@ -172,8 +177,10 @@ class GCSWebCollector(BaseCollector):
                                    f"{response.status_code}"
                                    f" - check URL: {base_url}")
                 return True, None
-            except Exception as e:
-                return False, f"Cannot reach GCSWeb at {base_url}: {e}"
+            except Exception:
+                logger.exception("[gcsweb] Health check failed for %s",
+                                 base_url)
+                return False, f"Cannot reach GCSWeb at {base_url}"
 
         return False, f"Cannot reach GCSWeb at {base_url}"
 
@@ -208,10 +215,24 @@ class GCSWebCollector(BaseCollector):
         public_ok, public_error = self._check_source(
             self._public_session, public_url, public_bucket,
             token_hint=False)
+        self._public_gcsweb_available = public_ok
         if not public_ok:
-            self.health_error = (f"{primary_error}; public source also "
-                                 f"unavailable: {public_error}")
-            return False
+            gcs_ok, gcs_error = self._check_public_bucket(public_bucket)
+            if not gcs_ok:
+                self.health_error = (
+                    f"{primary_error}; public source also unavailable: "
+                    f"{public_error}; public GCS API unavailable: "
+                    f"{gcs_error}")
+                return False
+
+            self.health_warning = (
+                f"{primary_error}; public GCSWeb unavailable: "
+                f"{public_error}. Continuing through the public GCS API; "
+                "private jobs will be skipped until the primary source "
+                "recovers.")
+            self.health_error = None
+            logger.warning("[gcsweb] %s", self.health_warning)
+            return True
 
         self.health_warning = primary_error
         self.health_error = None
@@ -284,6 +305,99 @@ class GCSWebCollector(BaseCollector):
         if self._is_public_path(path):
             return self._postsubmit_gcsweb['url']
         return self.GCSWEB_BASE_URL
+
+    @staticmethod
+    def _gcs_api_url(bucket: str) -> str:
+        """Return the object-listing endpoint for a public GCS bucket."""
+        return f"https://storage.googleapis.com/storage/v1/b/{bucket}/o"
+
+    def _check_public_bucket(self, bucket: str) -> tuple:
+        """Check whether the anonymous GCS JSON API can read *bucket*."""
+        try:
+            response = self._public_session.get(
+                self._gcs_api_url(bucket),
+                params={'prefix': 'logs/', 'maxResults': 1},
+                timeout=30)
+            if response.status_code != 200:
+                return False, (f"Public GCS API returned HTTP "
+                               f"{response.status_code}")
+            return True, None
+        except Exception:
+            logger.exception("[gcsweb] Public GCS API health check failed")
+            return False, "Cannot reach public GCS API"
+
+    def _public_gcs_object(self, path: str) -> Optional[tuple]:
+        """Return ``(bucket, object_name)`` for a configured public path."""
+        if not self._is_public_path(path):
+            return None
+        match = re.match(r'^/gcs/([^/]+)/(.*)$', path)
+        if not match:
+            return None
+        return match.group(1), match.group(2)
+
+    def _list_public_gcs_directory(self, path: str) -> List[tuple]:
+        """List a public bucket directory through the GCS JSON API."""
+        parsed = self._public_gcs_object(path)
+        if not parsed:
+            return []
+        bucket, prefix = parsed
+        if prefix and not prefix.endswith('/'):
+            prefix += '/'
+
+        links = []
+        page_token = None
+        try:
+            while True:
+                params = {
+                    'prefix': prefix,
+                    'delimiter': '/',
+                    'maxResults': 1000,
+                }
+                if page_token:
+                    params['pageToken'] = page_token
+                response = self._public_session.get(
+                    self._gcs_api_url(bucket), params=params, timeout=120)
+                response.raise_for_status()
+                payload = response.json()
+
+                for child_prefix in payload.get('prefixes', []):
+                    relative = child_prefix[len(prefix):]
+                    if relative and '/' not in relative.rstrip('/'):
+                        links.append((f'/gcs/{bucket}/{child_prefix}',
+                                      relative))
+
+                for item in payload.get('items', []):
+                    name = item.get('name', '')
+                    relative = name[len(prefix):]
+                    if relative and '/' not in relative:
+                        links.append((f'/gcs/{bucket}/{name}', relative))
+
+                page_token = payload.get('nextPageToken')
+                if not page_token:
+                    break
+            return links
+        except Exception as exc:
+            logger.warning(
+                f"[gcsweb] Error listing public GCS directory {path}: "
+                f"{exc}")
+            return []
+
+    def _fetch_public_gcs_file(self, path: str) -> Optional[bytes]:
+        """Fetch an object directly from a configured public GCS bucket."""
+        parsed = self._public_gcs_object(path)
+        if not parsed:
+            return None
+        bucket, object_name = parsed
+        url = (f"https://storage.googleapis.com/{bucket}/"
+               f"{quote(object_name, safe='/')}")
+        try:
+            response = self._public_session.get(url, timeout=30)
+            response.raise_for_status()
+            return response.content
+        except Exception as exc:
+            logger.warning(f"[gcsweb] Error fetching public GCS file "
+                           f"{path}: {exc}")
+            return None
 
     def _warn_token_expired(self, status_code: int, url: str):
         """Log a single warning when the private API token is rejected."""
@@ -383,6 +497,10 @@ class GCSWebCollector(BaseCollector):
 
         Returns: List of (link_path, link_text) tuples
         """
+        if (self._is_public_path(path)
+                and self._public_gcsweb_available is False):
+            return self._list_public_gcs_directory(path)
+
         url = f"{self._get_base_url(path)}{path}"
         session = self._get_session(path)
 
@@ -396,11 +514,19 @@ class GCSWebCollector(BaseCollector):
             # Parse HTML to extract links
             parser = GCSWebLinkParser()
             parser.feed(response.text)
+            if self._is_public_path(path):
+                self._public_gcsweb_available = True
 
             # Filter out parent directory link (..)
             return [(link, text) for link, text in parser.links if text != '..']
 
         except Exception as e:
+            if self._is_public_path(path):
+                self._public_gcsweb_available = False
+                logger.warning(
+                    f"[gcsweb] Public gcsweb listing failed for {path}: "
+                    f"{e}; falling back to the GCS JSON API")
+                return self._list_public_gcs_directory(path)
             logger.warning(f"[gcsweb] Error listing directory {path}: {e}")
             return []
 
@@ -448,8 +574,17 @@ class GCSWebCollector(BaseCollector):
                 'timestamp': build_timestamp
             })
 
-        # Sort by timestamp (most recent first) and limit
-        runs = sorted(runs, key=lambda x: x['timestamp'] or datetime.min, reverse=True)
+        # Prow build IDs are monotonic 19-digit values rather than Unix
+        # timestamps. Direct GCS listings are ascending, so use the numeric
+        # build ID when no timestamp can be derived to keep newest runs first.
+        def run_order(run):
+            if run['timestamp']:
+                return run['timestamp'].timestamp()
+            if run['build_id'].isdigit():
+                return int(run['build_id'])
+            return 0
+
+        runs = sorted(runs, key=run_order, reverse=True)
 
         if not runs:
             logger.warning(f"[gcsweb] No builds found for job: {job_name}")
@@ -463,6 +598,10 @@ class GCSWebCollector(BaseCollector):
         returns 200 OK with its directory-browser UI instead of 404
         when a file does not exist).
         """
+        if (self._is_public_path(path)
+                and self._public_gcsweb_available is False):
+            return self._fetch_public_gcs_file(path)
+
         url = f"{self._get_base_url(path)}{path}"
         session = self._get_session(path)
 
@@ -475,8 +614,16 @@ class GCSWebCollector(BaseCollector):
             ct = response.headers.get('Content-Type', '')
             if 'text/html' in ct:
                 return None
+            if self._is_public_path(path):
+                self._public_gcsweb_available = True
             return response.content
         except Exception as e:
+            if self._is_public_path(path):
+                self._public_gcsweb_available = False
+                logger.warning(
+                    f"[gcsweb] Public gcsweb fetch failed for {path}: "
+                    f"{e}; falling back to the GCS media endpoint")
+                return self._fetch_public_gcs_file(path)
             logger.warning(f"[gcsweb] Error fetching file {path}: {e}")
             return None
 
