@@ -6,7 +6,7 @@ EXAMPLE WEEKLY REPORTS - Different Output Formats
 # Usage: ./dashboard.py report --weekly
 
 ======================================================================
-WINC PROW CI Health Report — Week Mar 17–24
+OTE PROW CI Health Report — Week Mar 17–24
 ======================================================================
 
 PLATFORM PASS RATES (Week-over-Week)
@@ -42,7 +42,7 @@ Period:            2024-03-17 to 2024-03-24
 # Usage: ./dashboard.py report --weekly --slack
 # Copy/paste into Slack channel
 
-WINC PROW CI Health — Week Mar 17–24
+OTE PROW CI Health — Week Mar 17–24
 
 Pass Rate:
 [OK] AWS       85% → 98%   ↑+13%

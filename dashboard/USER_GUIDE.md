@@ -1,6 +1,6 @@
-# WINC Test Dashboard - User Guide
+# Windows OTE Test Dashboard - User Guide
 
-Simple guide for viewing WINC test health and pass rates.
+Simple guide for viewing OTE test health and pass rates.
 
 ## What This Dashboard Shows
 
@@ -115,7 +115,7 @@ When you open http://localhost:8080, you'll see:
 A: Once per day is sufficient. Run `./dashboard.py collect --days 30` each morning.
 
 **Q: What's a good pass rate?**
-A: For WINC tests:
+A: For OTE tests:
 - Above 90%: Excellent
 - 80-90%: Good
 - 70-80%: Needs attention
@@ -235,7 +235,7 @@ tracking:
 tracking:
   blocklist:
     - "OCP-60944"  # Removed from test suite
-    - "OCP-66352"  # Not a WINC test
+    - "OCP-66352"  # Not an OTE test
 ```
 
 These tests will be hidden from the dashboard even if they appear in ReportPortal.
@@ -258,7 +258,7 @@ The issue is created under your own GitHub account with a `[Dashboard]` prefix i
 
 For technical issues or questions:
 - **Contact:** Ronnie Rasouli (rrasouli@redhat.com)
-- **Team:** WINC QE Team
+- **Team:** Windows OTE QE Team
 
 ---
 

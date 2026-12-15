@@ -1,6 +1,6 @@
 # Quick Start Guide - Prow GCS Collector
 
-This dashboard tracks WINC test pass rates over time by pulling data directly from Prow's GCS buckets.
+This dashboard tracks OTE test pass rates over time by pulling data directly from Prow's GCS buckets.
 
 ## Why Prow GCS?
 
@@ -22,19 +22,17 @@ pip install -r requirements.txt
 
 ### 2. Verify Configuration
 
-The `config.yaml` is pre-configured for WINC tests with Prow GCS:
+The `config.yaml` is pre-configured for OTE tests with Prow GCS:
 
 ```yaml
 collector:
   type: "prow-gcs"  # Using Prow GCS collector
   prow_gcs:
-    job_names:
-      # 4.21 WINC jobs
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-aws-winc-e2e"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-gcp-winc-e2e"
-      # 4.22 WINC jobs
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-aws-winc-e2e"
-      - "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-gcp-winc-e2e"
+    public_job_names:
+      # OTE periodic jobs (public bucket, no auth needed)
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-periodic"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-tls-periodic"
+      # ... see config.yaml for the full list
 ```
 
 ### 3. Test Connection
@@ -170,7 +168,7 @@ collector:
 | UI | Dense, complex | Clean, focused |
 | Customization | Fixed views | Fully customizable |
 | Authentication | None needed | None needed |
-| Team focus | All OpenShift | WINC-specific |
+| Team focus | All OpenShift | OTE-specific |
 
 ## Questions?
 

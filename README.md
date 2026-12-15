@@ -46,7 +46,7 @@ See `CONTRIBUTING.md` for detailed setup instructions.
 - **Issues**: Open an issue if you need assistance
 
 Example job patterns for different teams:
-- **WinC**: `periodic-ci-*-winc-*`
+- **Windows OTE**: `periodic-ci-*-ote-*`
 - **Networking**: `periodic-ci-*-network-*`, `periodic-ci-*-ovn-*`
 - **Storage**: `periodic-ci-*-storage-*`, `periodic-ci-*-csi-*`
 - **Your team**: Find your jobs at https://prow.ci.openshift.org/
@@ -66,7 +66,7 @@ Example job patterns for different teams:
 └────────┬────────┘
          │
          ├─→ Query ReportPortal API for recent failures
-         ├─→ Filter by: version (4.20, 4.21, 4.22), test type (winc)
+         ├─→ Filter by: version (4.20, 4.21, 4.22), test type (ote)
          ├─→ Analyze failure patterns
          ├─→ Check for existing Jira tickets
          │
@@ -95,7 +95,7 @@ Example job patterns for different teams:
 ```
 GET /api/v1/{projectName}/launch
 Filter by:
-- Launch name pattern: periodic-ci-openshift-openshift-tests-private-release-*-winc-*
+- Launch name pattern: periodic-ci-openshift-windows-machine-config-operator-master-ote-*
 - Status: FAILED
 - Time range: Last 7 days
 ```
@@ -184,8 +184,8 @@ tracking:
     - "nutanix"
 
   job_patterns:
-    - "periodic-ci-openshift-openshift-tests-private-release-*-winc-*"
-    - "periodic-ci-openshift-windows-machine-config-operator-release-*"
+    - "periodic-ci-openshift-windows-machine-config-operator-master-ote-*"
+    - "pull-ci-openshift-windows-machine-config-operator-master-ote-*"
 
   lookback_days: 7  # How far back to search
   failure_threshold: 3  # Minimum failures before creating ticket
@@ -387,7 +387,7 @@ See example in the ticket template above.
 
 ## Related Tools
 
-### WINC Test Pass Rate Dashboard
+### Windows OTE Test Pass Rate Dashboard
 
 A companion tool for tracking test health over time. Located in `/dashboard`:
 

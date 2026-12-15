@@ -1,4 +1,4 @@
-# WINC Test Dashboard - Quick Start
+# Windows OTE Test Dashboard - Quick Start
 
 One-page guide to get started quickly.
 

@@ -181,7 +181,7 @@ checks and debugging without TLS overhead. This matches the pattern in
 **ConfigMap:**
 - Collector type: `prow_mcp`
 - MCP server URL: `http://prow-mcp-server:3000`
-- Job names: Same WINC periodic jobs as production
+- Job names: Same OTE periodic jobs as production
 
 **Storage:**
 - PVC: 1Gi for SQLite database (`ReadWriteOnce`)
@@ -297,7 +297,7 @@ curl http://localhost:3000/health
 curl -X POST http://localhost:3000/mcp/tools/get_latest_job_run \
   -H "Content-Type: application/json" \
   -d '{
-    "job_name": "periodic-ci-openshift-openshift-tests-private-release-4.22-amd64-nightly-aws-ipi-ovn-winc-f7"
+    "job_name": "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-periodic"
   }'
 ```
 

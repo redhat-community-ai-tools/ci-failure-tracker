@@ -289,4 +289,4 @@ Edit `config.yaml` to:
 
 **Built by:** Claude Code
 **For:** Windows OTE QE Team
-**Purpose:** Track Windows Container test pass rates over time
+**Purpose:** Track Windows OTE test pass rates over time
