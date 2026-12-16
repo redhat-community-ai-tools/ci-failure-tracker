@@ -244,3 +244,23 @@ Most agent work targets the dashboard.
     `_resolve_patterns()` without any HTTP request. When adding new
     jobs, append the exact Prow job name. The `TestNoWildcardsInGcswebJobNames`
     test enforces this constraint.
+
+29. **Pre-classifier removal scope.** When an issue states that a
+    pre-classifier (`detect_ssh_flake`, `detect_timeout_flake`,
+    `detect_known_flaky_test`, or similar) is no longer relevant —
+    because the infrastructure it detects no longer exists, the
+    deployment environment changed, or the detection category is
+    obsolete — scope the work as removing the entire pre-classifier:
+    the detection function, its pattern constants (e.g.,
+    `SSH_PATTERNS`), its call site in `analyze_failure()`, related AI
+    prompt domain-knowledge mentions, all tests exercising it, and
+    documentation references. Do not merely strip Jira ticket
+    identifiers or tracking text from the pre-classifier's output —
+    that is string cleanup, not feature removal. If the issue
+    references a Jira ticket (e.g., WINC-1931) when describing a
+    pre-classifier, the ticket is a label for the feature, not the
+    scope of the change. When the issue body provides
+    deployment-environment context (e.g., "OTE has no SSH bastion
+    hosts"), defer to the reporter's domain knowledge rather than
+    making independent assumptions about whether the analysis is
+    still useful.
