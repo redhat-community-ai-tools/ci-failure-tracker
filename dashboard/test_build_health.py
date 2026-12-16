@@ -1112,8 +1112,10 @@ class TestExcludedKeywordsLoadedFromConfig:
             config = yaml.safe_load(f)
 
         keywords = config['build_health']['excluded_job_keywords']
-        assert 'disconnected' in keywords
+        # Proxy jobs stay excluded (known issue OCPBUGS-111093); the
+        # OTE disconnected jobs are counted in Build Health.
         assert 'proxy' in keywords
+        assert 'disconnected' not in keywords
 
 
 class TestKnownIssuesLoadedFromConfig:
