@@ -1,6 +1,6 @@
 """Tests for AI failure analyzer.
 
-Validates pre-classifiers (SSH, DNS, quota, cross-platform correlation),
+Validates pre-classifiers (DNS, quota, cross-platform correlation),
 confidence thresholds, is_product_bug derivation, and response parsing.
 """
 
@@ -11,7 +11,6 @@ import pytest
 
 from src.ai import analyzer as analyzer_module
 from src.ai.analyzer import (
-    detect_ssh_flake,
     detect_infra_flake,
     detect_timeout_flake,
     detect_known_flaky_test,
@@ -22,90 +21,6 @@ from src.ai.analyzer import (
     LOW_CONFIDENCE_THRESHOLD,
     HybridFailureAnalyzer,
 )
-
-
-class TestDetectSshFlake:
-    """Tests for SSH flake pre-classifier."""
-
-    def test_ssh_exit_status_255(self):
-        result = detect_ssh_flake("exit status 255", pass_rate=90.0)
-        assert result is not None
-        assert result['classification'] == 'transient'
-        assert result['is_product_bug'] is False
-        assert result['pre_classifier'] == 'ssh_flake_detector'
-
-    def test_ssh_connection_refused(self):
-        result = detect_ssh_flake(
-            "ssh: connection refused to host", pass_rate=80.0
-        )
-        assert result is not None
-        assert result['failure_type'] == 'transient'
-
-    def test_ssh_bastion_timeout(self):
-        result = detect_ssh_flake("bastion timed out", pass_rate=85.0)
-        assert result is not None
-        assert result['component'] == 'test-infrastructure (SSH connectivity)'
-
-    def test_no_ssh_pattern(self):
-        result = detect_ssh_flake("pod crashed with OOMKilled")
-        assert result is None
-
-    def test_empty_message(self):
-        result = detect_ssh_flake("")
-        assert result is None
-
-    def test_none_message(self):
-        result = detect_ssh_flake(None)
-        assert result is None
-
-    def test_low_pass_rate_skips(self):
-        """Low pass rate means failure is likely not transient."""
-        result = detect_ssh_flake("exit status 255", pass_rate=50.0)
-        assert result is None
-
-    def test_assertion_without_ssh_in_error_skips(self):
-        """Assertion in error but SSH only in logs should skip."""
-        msg = "Expected pod to be running\no.Expect(status)"
-        result = detect_ssh_flake(msg, pass_rate=90.0)
-        assert result is None
-
-    def test_ssh_exit_status_1(self):
-        """SSH with non-255 exit status should still match."""
-        result = detect_ssh_flake(
-            "ssh command failed: exit status 1", pass_rate=90.0
-        )
-        assert result is not None
-        assert result['classification'] == 'transient'
-
-    def test_ssh_command_timed_out(self):
-        """SSH command timeout should match."""
-        result = detect_ssh_flake(
-            "ssh command timed out after 49 minutes", pass_rate=85.0
-        )
-        assert result is not None
-        assert result['failure_type'] == 'transient'
-
-    def test_ssh_connection_closed(self):
-        """SSH connection closed should match."""
-        result = detect_ssh_flake(
-            "ssh: connection closed by remote host", pass_rate=90.0
-        )
-        assert result is not None
-
-    def test_dial_tcp_22_io_timeout(self):
-        """TCP dial to port 22 with i/o timeout should match."""
-        result = detect_ssh_flake(
-            "dial tcp 192.0.2.1:22: i/o timeout", pass_rate=88.0
-        )
-        assert result is not None
-        assert result['classification'] == 'transient'
-
-    def test_ssh_exit_status_no_false_positive(self):
-        """Non-SSH exit status should not match SSH patterns."""
-        result = detect_ssh_flake(
-            "command failed: exit status 1", pass_rate=90.0
-        )
-        assert result is None
 
 
 class TestDetectTimeoutFlake:
@@ -175,7 +90,7 @@ class TestDetectTimeoutFlake:
         )
         assert result is not None
         assert result['classification'] == 'transient'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_cert_rotation_timeout(self):
         """Kubelet CA rotation timeout should match."""
@@ -186,7 +101,7 @@ class TestDetectTimeoutFlake:
         )
         assert result is not None
         assert result['classification'] == 'transient'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_not_ready_after_minutes(self):
         """Node not ready after N minutes should match."""
@@ -204,7 +119,7 @@ class TestDetectTimeoutFlake:
         )
         assert result is not None
         assert result['classification'] == 'transient'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_timed_out_waiting_for_the_condition(self):
         """OCP-84267: 'timed out waiting for the condition' with article."""
@@ -214,7 +129,7 @@ class TestDetectTimeoutFlake:
         )
         assert result is not None
         assert result['classification'] == 'transient'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_csi_daemonset_not_ready_5m0s(self):
         """OCP-66352: CSI daemonset 'not ready after waiting up to 5m0s'."""
@@ -225,7 +140,7 @@ class TestDetectTimeoutFlake:
         )
         assert result is not None
         assert result['classification'] == 'transient'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_no_pass_rate_skips(self):
         """Missing pass rate should not pre-classify."""
@@ -505,21 +420,6 @@ class TestParseAnalysisResponse:
 class TestAnalyzeFailureIntegration:
     """Integration tests for the full analyze_failure flow."""
 
-    def test_ssh_flake_skips_ai(self):
-        """SSH flake should be pre-classified without calling GLM AI."""
-        analyzer = HybridFailureAnalyzer()
-        result = analyzer.analyze_failure(
-            test_name='OCP-12345',
-            error_message='SSH attempt 3 failed with exit status 255',
-            log_url='',
-            platform='aws',
-            version='4.22',
-            pass_rate=90.0,
-        )
-        assert result['pre_classified'] is True
-        assert result['classification'] == 'transient'
-        assert result['cost'] == 0.0
-
     def test_dns_flake_skips_ai(self):
         """DNS failure should be pre-classified."""
         analyzer = HybridFailureAnalyzer()
@@ -597,7 +497,7 @@ class TestAnalyzeFailureIntegration:
         )
         assert result['pre_classified'] is True
         assert result['pre_classifier'] == 'known_flaky_test_detector'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
         assert result['cost'] == 0.0
 
     def test_no_client_returns_failed(self, monkeypatch):
@@ -626,7 +526,7 @@ class TestDetectKnownFlakyTest:
         )
         assert result is not None
         assert result['pre_classifier'] == 'known_flaky_test_detector'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_cert_rotation(self):
         result = detect_known_flaky_test(
@@ -979,31 +879,6 @@ class TestAnalyzeFailureForceAI:
         assert result['root_cause'] == 'Kubelet version mismatch'
         assert result.get('pre_classified') is not True
 
-    def test_force_ai_bypasses_ssh_pre_classifier(self, monkeypatch):
-        """SSH-shaped failure must reach GLM when force_ai=True."""
-        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
-        analyzer = HybridFailureAnalyzer()
-
-        monkeypatch.setattr(
-            analyzer_module.requests, 'post',
-            lambda *a, **k: _glm_fake_response({
-                'content': _sample_glm_response_text(),
-            }),
-        )
-
-        result = analyzer.analyze_failure(
-            test_name='OCP-12345',
-            error_message='SSH attempt 3 failed with exit status 255',
-            log_url='',
-            platform='aws',
-            version='4.22',
-            pass_rate=90.0,
-            force_ai=True,
-        )
-
-        assert result['analysis_mode'] == 'glm-ai'
-        assert result.get('pre_classified') is not True
-
     def test_force_ai_bypasses_dns_pre_classifier(self, monkeypatch):
         """DNS-shaped failure must reach GLM when force_ai=True."""
         monkeypatch.setenv('ENMAAS_KEY', 'test-key')
@@ -1226,41 +1101,6 @@ class TestAnalyzeFailureCrossPlatform:
         )
         # Falls through to GLM AI (which fails without client)
         assert result.get('pre_classified') is not True
-
-    def test_ssh_flake_takes_priority(self):
-        """SSH pre-classifier should take priority over cross-platform."""
-        analyzer = HybridFailureAnalyzer()
-        result = analyzer.analyze_failure(
-            test_name='OCP-12345',
-            error_message='SSH attempt 3 failed with exit status 255',
-            log_url='',
-            platform='aws',
-            version='4.22',
-            pass_rate=90.0,
-            recent_failures=[
-                {
-                    'platform': 'azure',
-                    'error_message': (
-                        'SSH attempt 3 failed with exit status 255'
-                    ),
-                },
-                {
-                    'platform': 'gcp',
-                    'error_message': (
-                        'SSH attempt 3 failed with exit status 255'
-                    ),
-                },
-                {
-                    'platform': 'vsphere',
-                    'error_message': (
-                        'SSH attempt 3 failed with exit status 255'
-                    ),
-                },
-            ],
-        )
-        # SSH pre-classifier matches first
-        assert result['pre_classifier'] == 'ssh_flake_detector'
-
 
 def _sample_glm_response_text():
     """Return a valid GLM analysis JSON string for mocked responses."""

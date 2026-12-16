@@ -290,22 +290,8 @@ class TestReviewFlagSurvivesTheCache:
         assert cached['needs_human_review'] is True
 
 
-class TestPrecedenceOverSshClassifier:
-    """The product signal must outrank the log-based SSH classifier."""
-
-    def test_mismatch_wins_over_an_ssh_line_in_the_logs(self, monkeypatch):
-        """CodeRabbit finding: with pass_rate None and 'SSH attempt 1
-        failed' in the logs, detect_ssh_flake returned transient before
-        the mismatch check ran."""
-        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
-        monkeypatch.setattr(analyzer_module, '_fetch_logs',
-                            lambda url: 'SSH attempt 1 failed: connection refused')
-        analyzer = HybridFailureAnalyzer()
-        result = analyzer.analyze_failure(
-            'OCP-37362', GOLANG_MISMATCH, log_url='https://example.com/log',
-            platform='aws', version='4.22')
-        assert result['failure_type'] == 'product_bug'
-        assert result['pre_classifier'] == 'wmco_golang_mismatch_detector'
+class TestMismatchDetectorLogFetching:
+    """The mismatch detector should not fetch logs unnecessarily."""
 
     def test_mismatch_does_not_fetch_logs(self, monkeypatch):
         """It only needs the error message, so it must not pay for a fetch."""
@@ -318,18 +304,6 @@ class TestPrecedenceOverSshClassifier:
                                  log_url='https://example.com/log',
                                  platform='aws', version='4.22')
         assert calls == []
-
-    def test_ssh_classification_still_wins_when_no_mismatch(self, monkeypatch):
-        """Negative: the reorder must not disable the SSH pre-classifier."""
-        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
-        monkeypatch.setattr(analyzer_module, '_fetch_logs',
-                            lambda url: 'SSH attempt 1 failed')
-        analyzer = HybridFailureAnalyzer()
-        result = analyzer.analyze_failure(
-            'OCP-55555', 'provisioning failed: SSH attempt 1 failed',
-            log_url='https://example.com/log', platform='aws', version='4.22')
-        assert result['failure_type'] == 'transient'
-        assert result['pre_classifier'] == 'ssh_flake_detector'
 
 
 class TestLegacySchemaRecreatePath:
