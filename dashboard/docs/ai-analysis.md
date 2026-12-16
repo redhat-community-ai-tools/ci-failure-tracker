@@ -7,7 +7,7 @@ The dashboard includes AI-powered failure analysis that can help identify root c
 The system uses a **2-tier approach**:
 
 1. **Pattern Matching (FREE, instant)** - Known infrastructure failure
-   patterns (SSH flakes, DNS failures, cloud quota errors, timeout
+   patterns (DNS failures, cloud quota errors, timeout
    flake patterns, cross-platform failure correlation) are caught by
    built-in pre-classifiers with no AI call
 2. **GLM AI (enMaas)** - Failures that are not pre-classified are
@@ -83,7 +83,7 @@ oc rollout restart deployment/winc-dashboard-poc
 ### Pattern Matching Mode (FREE)
 - Runs first on every first-time analysis; bypassed when Re-analyze
   is used (see below)
-- Pre-classifiers catch SSH/DNS/quota/timeout flakes, cross-platform
+- Pre-classifiers catch DNS/quota/timeout flakes, cross-platform
   correlations, and the two WMCO signatures that must not share a label:
   `Unmatching golang version` is a **product bug** (the operator was
   built with a different Go minor than the payload, which is exactly what
@@ -179,7 +179,7 @@ returning the failed result.
 
 To force a fresh analysis manually, click the **Re-analyze** button
 that appears after a successful analysis. This bypasses the cache,
-skips all offline pre-classifiers (SSH, DNS, quota, timeout, known-flaky,
+skips all offline pre-classifiers (DNS, quota, timeout, known-flaky,
 cross-platform), and sends the failure directly to GLM for a fresh
 AI analysis.
 

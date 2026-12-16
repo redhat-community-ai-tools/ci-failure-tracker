@@ -2,8 +2,8 @@
 AI analyzer with infrastructure pre-classifiers and improved GLM (enMaas)
 prompt engineering.
 
-Pre-classifies known infrastructure failure patterns (SSH flakes, DNS
-failures, cloud quota errors) and cross-platform failure correlation
+Pre-classifies known infrastructure failure patterns (DNS failures,
+cloud quota errors) and cross-platform failure correlation
 before sending to GLM. For failures that reach the AI, uses
 structured prompts with historical context and chain-of-thought
 reasoning to improve classification accuracy.
@@ -144,27 +144,6 @@ def _load_ai_settings(config_path: str = 'config.yaml') -> Dict[str, str]:
     except yaml.YAMLError as e:
         logger.debug(f"Invalid AI config YAML in {config_path}: {e}")
     return settings
-
-SSH_PATTERNS = [
-    re.compile(r'SSH attempt \d+ failed', re.IGNORECASE),
-    re.compile(r'exit status 255'),
-    re.compile(r'ssh:.*connection refused', re.IGNORECASE),
-    re.compile(r'ssh:.*connection timed out', re.IGNORECASE),
-    re.compile(r'ssh:.*no route to host', re.IGNORECASE),
-    re.compile(r'bastion.*failed', re.IGNORECASE),
-    re.compile(r'bastion.*timed? out', re.IGNORECASE),
-    re.compile(r'failed to connect.*ssh', re.IGNORECASE),
-    re.compile(r'dial tcp.*:22.*connection refused', re.IGNORECASE),
-    re.compile(r'kex_exchange_identification', re.IGNORECASE),
-    re.compile(r'connection reset by.*port 22', re.IGNORECASE),
-    # Expanded patterns: hung SSH connections and non-255 exit codes
-    re.compile(r'ssh.*exit status [1-9]\d*', re.IGNORECASE),
-    re.compile(r'ssh command.*timed? out', re.IGNORECASE),
-    re.compile(r'ssh.*connection.*closed', re.IGNORECASE),
-    re.compile(r'Process exited with status \d+.*ssh', re.IGNORECASE),
-    re.compile(r'dial tcp.*:22.*i/o timeout', re.IGNORECASE),
-    re.compile(r'dial tcp.*:22.*connection timed out', re.IGNORECASE),
-]
 
 TIMEOUT_FLAKE_PATTERNS = [
     re.compile(
@@ -357,69 +336,6 @@ def _build_history_context(pass_rate: Optional[float],
     return text
 
 
-def detect_ssh_flake(error_message: str, pass_rate: Optional[float] = None, log_url: str = None, log_text: str = None) -> Optional[Dict[str, Any]]:
-    """
-    Pre-classify SSH infrastructure flakes.
-
-    Checks both the error_message and the build logs for SSH patterns.
-    Returns a pre-built analysis dict if SSH flake detected, None otherwise.
-    """
-    if not error_message:
-        return None
-
-    combined_text = error_message
-    logs = log_text if log_text is not None else ''
-    ssh_matches = [p.pattern for p in SSH_PATTERNS if p.search(error_message)]
-
-    if not ssh_matches:
-        if not logs and log_url:
-            logs = _fetch_logs(log_url)
-        if logs:
-            combined_text = error_message + '\n' + logs[-3000:]
-            ssh_matches = [p.pattern for p in SSH_PATTERNS if p.search(combined_text)]
-
-    if not ssh_matches:
-        return None
-
-    assertion_in_error = any(p.search(error_message) for p in ASSERTION_PATTERNS)
-    ssh_in_error = any(p.search(error_message) for p in SSH_PATTERNS)
-
-    if assertion_in_error and not ssh_in_error:
-        return None
-
-    if pass_rate is not None and pass_rate < 65.0:
-        return None
-
-    ssh_only_in_logs = not ssh_in_error and len(ssh_matches) > 0
-    logger.info(f"Pre-classified as SSH infrastructure flake (pass_rate={pass_rate}, ssh_patterns={len(ssh_matches)}, ssh_in_logs_only={ssh_only_in_logs})")
-
-    root_cause = ('SSH connectivity failure to Windows node via bastion host. '
-                  'Test logic never reached an assertion -- the failure is purely infrastructure.')
-    if ssh_only_in_logs:
-        root_cause = ('SSH connectivity failures found in build logs caused downstream test assertion to fail. '
-                      'The test assertion failed because SSH to the Windows node was unstable, not due to a product bug.')
-
-    return {
-        'root_cause': root_cause,
-        'component': 'test-infrastructure (SSH connectivity)',
-        'confidence': 92,
-        'failure_type': 'transient',
-        'classification': 'transient',
-        'platform_specific': False,
-        'affected_platforms': [],
-        'evidence': '; '.join(ssh_matches[:3]),
-        'suggested_action': 'Retry. SSH connectivity flake, not a product bug.',
-        'issue_title': 'Transient: SSH connectivity flake to Windows node',
-        'issue_description': 'SSH connection to Windows node failed before test logic executed. '
-                             'This is a known transient infrastructure issue, not a product bug.',
-        'is_product_bug': False,
-        'pre_classified': True,
-        'pre_classifier': 'ssh_flake_detector',
-        'cost': 0.0,
-        'analysis_mode': 'pre-classifier',
-    }
-
-
 def detect_infra_flake(error_message: str, log_url: str = None, log_text: str = None) -> Optional[Dict[str, Any]]:
     """
     Pre-classify DNS and cloud quota infrastructure failures.
@@ -427,9 +343,9 @@ def detect_infra_flake(error_message: str, log_url: str = None, log_text: str = 
     Returns a pre-built analysis dict if an infrastructure pattern is
     detected, None otherwise.
 
-    Unlike detect_ssh_flake, this has no pass_rate gate. DNS failures are
-    always infrastructure regardless of pass rate. Quota errors similarly
-    indicate environment constraints, not product behavior.
+    DNS failures are always infrastructure regardless of pass rate.
+    Quota errors similarly indicate environment constraints, not
+    product behavior.
     """
     if not error_message:
         return None
@@ -1067,8 +983,8 @@ class HybridFailureAnalyzer:
     """
     CI test failure analyzer using an enMaas-hosted model.
 
-    Two-tier design: infrastructure pre-classifiers (SSH flakes, DNS
-    failures, quota errors, timeout patterns, known-flaky tests,
+    Two-tier design: infrastructure pre-classifiers (DNS failures,
+    quota errors, timeout patterns, known-flaky tests,
     cross-platform correlation) run first and are free; the configured
     model (``ai.model`` in config.yaml) is invoked only for failures
     that pass through all pre-classifier checks.
@@ -1126,8 +1042,8 @@ class HybridFailureAnalyzer:
         """
         Analyze failure using pre-classifier + GLM (internal enMaas OpenAI-compatible API).
 
-        Steps 1–1e: Check for known infrastructure patterns (SSH,
-            DNS/quota, timeout, known-flaky, cross-platform) -- free,
+        Steps 1–1e: Check for known infrastructure patterns
+            (DNS/quota, timeout, known-flaky, cross-platform) -- free,
             instant.  Skipped when force_ai=True.
         Context enrichment: Enrich context with recent test-repo
             changes -- runs unconditionally (not a pre-classifier).
@@ -1159,10 +1075,9 @@ class HybridFailureAnalyzer:
         else:
             # Step 1a: WMCO signatures first. Both depend only on the
             # error message and must outrank the log-based classifiers:
-            # a Go toolchain mismatch is a product defect, and an SSH
-            # line elsewhere in the logs would otherwise classify it as
-            # a transient flake. Product signal wins over the readiness
-            # race when a message carries both.
+            # a Go toolchain mismatch is a product defect. Product
+            # signal wins over the readiness race when a message
+            # carries both.
             golang_result = detect_wmco_golang_version_mismatch(error_message)
             if golang_result:
                 logger.info(
@@ -1182,11 +1097,6 @@ class HybridFailureAnalyzer:
             # Step 1: Pre-classify known infrastructure patterns
             # Fetch logs once for all pre-classifiers to avoid duplicate requests
             logs = _fetch_logs(log_url) if log_url else ''
-
-            pre_result = detect_ssh_flake(error_message, pass_rate, log_text=logs)
-            if pre_result:
-                logger.info(f"Pre-classified {test_name} as SSH flake (skipping AI analysis)")
-                return pre_result
 
             # Step 1b: Check DNS and quota infrastructure patterns
             infra_result = detect_infra_flake(error_message, log_text=logs)
@@ -1455,8 +1365,8 @@ Think through the analysis in two steps:
 - What specific error or exception caused the test to fail?
 - Did the test reach a real assertion (Expect, Failf, gomega matcher),
   or did it fail before test logic executed?
-- Are there infrastructure signals (SSH errors, DNS failures, timeouts,
-  quota limits) in the logs?
+- Are there infrastructure signals (DNS failures, timeouts, quota
+  limits) in the logs?
 
 **Step 2 — Classify based on evidence:**
 
@@ -1481,10 +1391,8 @@ description carefully before deciding:
 
 - **transient**: An intermittent/flaky failure caused by timing,
   resource contention, or temporary connectivity issues. Key signals:
-  the test usually passes (high pass rate), SSH connection failures
-  with exit status 255, brief network blips, or pod scheduling
-  delays. If SSH connectivity failed and the test never reached a
-  real assertion, this is transient — not a product bug.
+  the test usually passes (high pass rate), brief network blips, or
+  pod scheduling delays.
 
 - **to_investigate**: There is genuinely not enough information in the
   error message and logs to classify. Use this only as a last resort.
@@ -1501,8 +1409,6 @@ Use this domain context to distinguish preconditions from product assertions:
   phase. A timeout waiting for Provisioning does not indicate a WMCO bug.
 - Secret existence checks (cloud-private-key, windows-user-data) are
   **setup validations**. Failures indicate missing test prerequisites.
-- **SSH connectivity issues** are infrastructure issues, not product
-  bugs.
 - **hybrid-overlay-node certificate rotation** is a known flaky area.
   Service stop/restart during cert rotation is often a timing issue.
   **Windows node restarts during CA/cert rotation are KNOWN transient
@@ -1550,9 +1456,6 @@ Do NOT classify as product_bug solely because:
 
 ## Key Distinctions
 
-- SSH/bastion failures (exit status 255, connection refused on port 22)
-  with no test assertion reached → **transient**, component
-  "test-infrastructure (SSH connectivity)".
 - DNS resolution failures → **system_issue**
 - Cloud quota/capacity exceeded → **system_issue**
 - Test assertion comparing wrong expected value → **automation_bug**

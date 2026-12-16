@@ -95,7 +95,7 @@ AI client initialized (provider: enmaas, model: rits/deepseek-ai/DeepSeek-V4.1-F
 The analyzer uses a 2-tier system:
 
 1. **Pattern Matching (FREE, instant)** - Pre-classifiers catch known
-   infrastructure patterns (SSH flakes, DNS failures, quota errors,
+   infrastructure patterns (DNS failures, quota errors,
    timeouts, cross-platform correlation) with no AI call
 2. **GLM AI (enMaas)** - Failures that reach the AI are analyzed
    with structured prompts
