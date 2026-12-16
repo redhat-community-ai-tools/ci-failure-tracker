@@ -135,6 +135,13 @@ class MetricsCalculator:
             for test in limited:
                 test['classification'] = None
 
+        # Clear stale classification badges for tests that now pass 100%
+        # Compare source integers rather than the derived float to avoid
+        # rounding gaps (e.g. 99.995 rounds to 100.0 for display).
+        for test in limited:
+            if test['passed_runs'] == test['total_runs']:
+                test['classification'] = None
+
         return limited
 
     def get_version_comparison(
