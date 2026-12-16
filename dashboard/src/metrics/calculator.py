@@ -115,7 +115,19 @@ class MetricsCalculator:
         # Sort by pass rate (ascending - worst first)
         ranked = sorted(meaningful_tests, key=lambda x: x['pass_rate'])
 
-        return ranked[:limit]
+        limited = ranked[:limit]
+
+        # Enrich with classification data
+        if limited:
+            test_versions = [
+                (t['test_name'], t['version']) for t in limited
+            ]
+            classifications = self.db.get_test_classifications(test_versions)
+            for test in limited:
+                key = f"{test['test_name']}::{test['version']}"
+                test['classification'] = classifications.get(key)
+
+        return limited
 
     def get_version_comparison(
         self,

@@ -1029,6 +1029,62 @@ class DashboardDatabase:
             return analysis
         return None
 
+    def get_test_classifications(
+        self,
+        test_names_versions: List[tuple]
+    ) -> Dict[str, Optional[str]]:
+        """
+        Get the most recent classification for each (test_name, version) pair.
+
+        Prefers manual_classification from test_results; falls back to
+        failure_type from ai_analyses.
+
+        Args:
+            test_names_versions: List of (test_name, version) tuples
+
+        Returns:
+            Dict mapping 'test_name::version' to classification string or None
+        """
+        if not test_names_versions:
+            return {}
+
+        cursor = self.conn.cursor()
+        result = {}
+
+        for test_name, version in test_names_versions:
+            key = f"{test_name}::{version}"
+
+            # First try manual_classification from test_results
+            cursor.execute("""
+                SELECT manual_classification
+                FROM test_results
+                WHERE test_name = ? AND version = ?
+                AND manual_classification IS NOT NULL
+                ORDER BY timestamp DESC
+                LIMIT 1
+            """, (test_name, version))
+            row = cursor.fetchone()
+            if row and row['manual_classification']:
+                result[key] = row['manual_classification']
+                continue
+
+            # Fall back to failure_type from ai_analyses
+            cursor.execute("""
+                SELECT failure_type
+                FROM ai_analyses
+                WHERE test_name = ? AND version = ?
+                AND failure_type IS NOT NULL
+                ORDER BY analysis_date DESC
+                LIMIT 1
+            """, (test_name, version))
+            row = cursor.fetchone()
+            if row and row['failure_type']:
+                result[key] = row['failure_type']
+            else:
+                result[key] = None
+
+        return result
+
     def save_manual_classification(
         self,
         test_name: str,
