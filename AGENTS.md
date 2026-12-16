@@ -244,3 +244,14 @@ Most agent work targets the dashboard.
     `_resolve_patterns()` without any HTTP request. When adding new
     jobs, append the exact Prow job name. The `TestNoWildcardsInGcswebJobNames`
     test enforces this constraint.
+
+29. **Dashboard feature documentation.** When adding or modifying user-visible
+    dashboard features (new table columns, UI sections, filters, badges,
+    or indicators), update ALL documentation files that describe the
+    affected area. The dashboard has three user-facing docs:
+    `dashboard/USER_GUIDE.md`, `dashboard/QUICKSTART.md`, and
+    `dashboard/README.md`. For features introducing discrete values or
+    states (classification types, status labels, filter options), document
+    every value and its meaning — do not just mention the feature by name.
+    Check each file with `grep -n` for the affected UI area before
+    committing.
