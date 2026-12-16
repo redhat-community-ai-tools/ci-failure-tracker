@@ -2079,9 +2079,9 @@
                 // Classification badge
                 let classificationBadge = '';
                 if (test.classification) {
-                    const className = classNames[test.classification] || escapeHtml(test.classification);
+                    const className = classNames[test.classification] || escapeHtml(test.classification.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()));
                     const classColor = classColors[test.classification] || '#6b7280';
-                    classificationBadge = `<span style="background: ${classColor}20; color: ${classColor}; padding: 2px 8px; border-radius: 8px; font-size: 12px; font-weight: 600; white-space: nowrap;">${className}</span>`;
+                    classificationBadge = `<span style="background: ${classColor}20; color: ${classColor}; padding: 2px 8px; border-radius: 8px; font-size: 12px; font-weight: 600; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: middle;">${className}</span>`;
                 }
 
                 return `

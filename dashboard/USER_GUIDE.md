@@ -94,6 +94,13 @@ When you open http://localhost:8080, you'll see:
 - **Lowest Performing Tests**: Table showing which tests are failing most
 - Tests are sorted worst-first (0% at top, 100% at bottom)
 - Shows test description, version, classification badge, number of runs, and pass rate
+- **Classification Badge**: Color-coded label indicating the likely failure cause:
+  - **Product Bug** — a defect in the product under test
+  - **Automation Bug** — a problem in the test automation itself
+  - **Transient** — an intermittent or flaky failure
+  - **System Issue** — an infrastructure or environment problem
+  - **To Investigate** — not yet classified
+  - When a test has been manually classified, that value is shown; otherwise the AI-derived classification is used
 
 ### Filters
 

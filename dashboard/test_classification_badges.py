@@ -16,6 +16,7 @@ import re
 import sys
 import tempfile
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 
@@ -176,6 +177,24 @@ class TestClassificationAPI:
         assert test_99999['classification'] == 'automation_bug'
 
 
+class TestClassificationGracefulDegradation:
+    """Test that classification enrichment degrades gracefully on errors."""
+
+    def test_rankings_return_none_classification_on_db_error(self, client, db):
+        """When get_test_classifications raises, all tests get classification=None."""
+        with patch.object(
+            DashboardDatabase, 'get_test_classifications',
+            side_effect=RuntimeError('DB connection lost')
+        ):
+            response = client.get('/api/test-rankings?days=30&version=4.21')
+        assert response.status_code == 200
+        data = response.get_json()
+        assert len(data) > 0
+        for test in data:
+            assert 'classification' in test
+            assert test['classification'] is None
+
+
 class TestClassificationBadgeRendering:
     """Test that the frontend renders classification badges correctly."""
 
@@ -215,6 +234,26 @@ class TestClassificationBadgeRendering:
         # Should have a fallback color for unknown types
         assert '#6b7280' in func_body, \
             "Unknown classification must use fallback gray color #6b7280"
+
+    def test_badge_has_overflow_constraints(self, client):
+        """Badge span includes max-width and text-overflow for long values."""
+        response = client.get('/')
+        func_body = _extract_update_test_rankings_body(response.data.decode('utf-8'))
+        assert 'max-width' in func_body, \
+            "Badge must have max-width to constrain long labels"
+        assert 'text-overflow: ellipsis' in func_body, \
+            "Badge must use text-overflow: ellipsis for overflow"
+
+    def test_unknown_classification_humanized(self, client):
+        """Unknown classification values are humanized, not shown as raw snake_case
+        (negative test per AGENTS.md rule 8)."""
+        response = client.get('/')
+        func_body = _extract_update_test_rankings_body(response.data.decode('utf-8'))
+        # Should replace underscores and capitalize for unknown types
+        assert 'replace(/_/g' in func_body, \
+            "Unknown classification must have underscores replaced for display"
+        assert 'toUpperCase' in func_body, \
+            "Unknown classification must be title-cased for display"
 
     def test_table_has_classification_column(self, client):
         """The test rankings table header includes a Classification column."""
