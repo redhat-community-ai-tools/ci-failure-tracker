@@ -1039,6 +1039,8 @@ class DashboardDatabase:
         Prefers manual_classification from test_results; falls back to
         failure_type from ai_analyses.
 
+        Uses batch queries (at most 2) regardless of input size.
+
         Args:
             test_names_versions: List of (test_name, version) tuples
 
@@ -1049,39 +1051,70 @@ class DashboardDatabase:
             return {}
 
         cursor = self.conn.cursor()
-        result = {}
+        result = {
+            f"{tn}::{ver}": None for tn, ver in test_names_versions
+        }
 
-        for test_name, version in test_names_versions:
-            key = f"{test_name}::{version}"
+        # Build VALUES clause for batch IN query
+        values_placeholders = ', '.join(
+            ['(?, ?)'] * len(test_names_versions)
+        )
+        params = [v for pair in test_names_versions for v in pair]
 
-            # First try manual_classification from test_results
-            cursor.execute("""
-                SELECT manual_classification
+        # Batch query 1: manual classifications from test_results
+        cursor.execute(f"""
+            SELECT test_name, version, manual_classification
+            FROM (
+                SELECT test_name, version, manual_classification,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY test_name, version
+                           ORDER BY timestamp DESC
+                       ) AS rn
                 FROM test_results
-                WHERE test_name = ? AND version = ?
+                WHERE (test_name, version) IN (VALUES {values_placeholders})
                 AND manual_classification IS NOT NULL
-                ORDER BY timestamp DESC
-                LIMIT 1
-            """, (test_name, version))
-            row = cursor.fetchone()
-            if row and row['manual_classification']:
-                result[key] = row['manual_classification']
-                continue
+            )
+            WHERE rn = 1
+        """, params)
 
-            # Fall back to failure_type from ai_analyses
-            cursor.execute("""
-                SELECT failure_type
-                FROM ai_analyses
-                WHERE test_name = ? AND version = ?
-                AND failure_type IS NOT NULL
-                ORDER BY analysis_date DESC
-                LIMIT 1
-            """, (test_name, version))
-            row = cursor.fetchone()
-            if row and row['failure_type']:
-                result[key] = row['failure_type']
-            else:
-                result[key] = None
+        manual_found = set()
+        for row in cursor.fetchall():
+            key = f"{row['test_name']}::{row['version']}"
+            if row['manual_classification']:
+                result[key] = row['manual_classification']
+                manual_found.add((row['test_name'], row['version']))
+
+        # Batch query 2: AI classifications for remaining pairs
+        remaining = [
+            pair for pair in test_names_versions
+            if pair not in manual_found
+        ]
+        if remaining:
+            remaining_placeholders = ', '.join(
+                ['(?, ?)'] * len(remaining)
+            )
+            remaining_params = [v for pair in remaining for v in pair]
+
+            cursor.execute(f"""
+                SELECT test_name, version, failure_type
+                FROM (
+                    SELECT test_name, version, failure_type,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY test_name, version
+                               ORDER BY analysis_date DESC
+                           ) AS rn
+                    FROM ai_analyses
+                    WHERE (test_name, version)
+                        IN (VALUES {remaining_placeholders})
+                    AND failure_type IS NOT NULL
+                )
+                WHERE rn = 1
+            """, remaining_params)
+
+            for row in cursor.fetchall():
+                key = f"{row['test_name']}::{row['version']}"
+                if row['failure_type']:
+                    result[key] = row['failure_type']
 
         return result
 
