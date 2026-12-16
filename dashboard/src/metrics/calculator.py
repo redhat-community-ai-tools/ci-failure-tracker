@@ -2,11 +2,14 @@
 Metrics calculator for test pass rates and trends
 """
 
+import logging
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
 from collections import defaultdict
 
 from storage.database import DashboardDatabase
+
+logger = logging.getLogger(__name__)
 
 
 class MetricsCalculator:
@@ -115,7 +118,24 @@ class MetricsCalculator:
         # Sort by pass rate (ascending - worst first)
         ranked = sorted(meaningful_tests, key=lambda x: x['pass_rate'])
 
-        return ranked[:limit]
+        limited = ranked[:limit]
+
+        # Enrich with classification data
+        try:
+            if limited:
+                test_versions = [
+                    (t['test_name'], t['version']) for t in limited
+                ]
+                classifications = self.db.get_test_classifications(test_versions)
+                for test in limited:
+                    key = f"{test['test_name']}::{test['version']}"
+                    test['classification'] = classifications.get(key)
+        except Exception:
+            logger.exception("Failed to enrich test rankings with classifications")
+            for test in limited:
+                test['classification'] = None
+
+        return limited
 
     def get_version_comparison(
         self,

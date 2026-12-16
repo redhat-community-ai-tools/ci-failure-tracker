@@ -779,13 +779,14 @@
                     <tr>
                         <th>Test Name</th>
                         <th>Version</th>
+                        <th>Classification</th>
                         <th>Runs</th>
                         <th>Pass Rate</th>
                         <th style="width: 200px;">Performance</th>
                     </tr>
                 </thead>
                 <tbody id="testRankings">
-                    <tr><td colspan="5" class="loading">Loading...</td></tr>
+                    <tr><td colspan="6" class="loading">Loading...</td></tr>
                 </tbody>
             </table>
         </div>
@@ -2066,7 +2067,7 @@
             const tbody = document.getElementById('testRankings');
 
             if (rankings.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:#666;">No data available</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px; color:#666;">No data available</td></tr>';
                 return;
             }
 
@@ -2074,6 +2075,14 @@
                 // Only show logs for tests with failures (pass rate < 100%)
                 const showLogs = test.pass_rate < 100 && test.sample_error;
                 const lastRun = formatLastRun(test.last_run_timestamp);
+
+                // Classification badge
+                let classificationBadge = '';
+                if (test.classification) {
+                    const className = classNames[test.classification] || escapeHtml(test.classification.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()));
+                    const classColor = classColors[test.classification] || '#6b7280';
+                    classificationBadge = `<span style="background: ${classColor}20; color: ${classColor}; padding: 2px 8px; border-radius: 8px; font-size: 12px; font-weight: 600; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: middle;">${className}</span>`;
+                }
 
                 return `
                 <tr>
@@ -2083,6 +2092,7 @@
                         ${showLogs ? `<div style="margin-top:8px; padding-top:8px; border-top:1px solid #e5e7eb;">${formatError(test.sample_error, test.test_name, test.test_description, test.failed_platforms, test.sample_error_timestamp, test.sample_error_platform, test.sample_error_job_name, test.sample_error_build_id, test.sample_error_job_url, test.version, days)}</div>` : ''}
                     </td>
                     <td style="vertical-align: top;">${test.version}</td>
+                    <td style="vertical-align: top;">${classificationBadge}</td>
                     <td style="vertical-align: top;">${test.total_runs}</td>
                     <td style="vertical-align: top;"><strong>${test.pass_rate.toFixed(1)}%</strong></td>
                     <td style="vertical-align: top;">
