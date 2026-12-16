@@ -408,7 +408,7 @@ def detect_ssh_flake(error_message: str, pass_rate: Optional[float] = None, log_
         'platform_specific': False,
         'affected_platforms': [],
         'evidence': '; '.join(ssh_matches[:3]),
-        'suggested_action': 'Retry. Track under WINC-1931 for SSH elimination.',
+        'suggested_action': 'Retry. SSH connectivity flake, not a product bug.',
         'issue_title': 'Transient: SSH connectivity flake to Windows node',
         'issue_description': 'SSH connection to Windows node failed before test logic executed. '
                              'This is a known transient infrastructure issue, not a product bug.',
@@ -563,14 +563,13 @@ def detect_timeout_flake(
         'evidence': '; '.join(timeout_matches[:3]),
         'suggested_action': (
             'Known transient flake -- not a product bug. '
-            'Track under WINC-1931 (SSH/infrastructure elimination). '
             'No action needed unless pass rate drops below 50%.'
         ),
         'issue_title': 'Transient: Precondition/condition timeout flake',
         'issue_description': (
             'Test timed out waiting for a precondition or expected '
             'state. This is a known transient CI timing issue, '
-            'not a product defect. Tracked under WINC-1931.'
+            'not a product defect.'
         ),
         'is_product_bug': False,
         'pre_classified': True,
@@ -794,13 +793,12 @@ def detect_known_flaky_test(
         'evidence': '; '.join(matches[:3]),
         'suggested_action': (
             'Known transient flake -- not a product bug. '
-            'Track under WINC-1931 (SSH/infrastructure elimination). '
             'No action needed unless pass rate drops below 50%.'
         ),
         'issue_title': 'Transient: Known flaky test pattern',
         'issue_description': (
             'Test matches a known transient failure category '
-            '(cert/CA rotation). Tracked under WINC-1931.'
+            '(cert/CA rotation).'
         ),
         'is_product_bug': False,
         'pre_classified': True,
@@ -1503,13 +1501,12 @@ Use this domain context to distinguish preconditions from product assertions:
   phase. A timeout waiting for Provisioning does not indicate a WMCO bug.
 - Secret existence checks (cloud-private-key, windows-user-data) are
   **setup validations**. Failures indicate missing test prerequisites.
-- **SSH connectivity issues** are tracked under WINC-1931 (SSH
-  elimination). Always reference this tracker. SSH failures are
-  infrastructure issues, not product bugs.
+- **SSH connectivity issues** are infrastructure issues, not product
+  bugs.
 - **hybrid-overlay-node certificate rotation** is a known flaky area.
   Service stop/restart during cert rotation is often a timing issue.
   **Windows node restarts during CA/cert rotation are KNOWN transient
-  flakes (WINC-1931), NOT product bugs.** Even if the assertion says
+  flakes, NOT product bugs.** Even if the assertion says
   "got restarted after CA rotation", classify as **transient**.
 - **CSI driver daemonset readiness** (e.g. "csi-driver-node-windows
   daemonset is not ready after waiting") is a persistent issue across
@@ -1528,7 +1525,7 @@ Use this domain context to distinguish preconditions from product assertions:
   generic phrases like "investigate the logs", "investigate why X
   happens", "check pod logs and node conditions", or just "retry."
   These are useless to the team. Instead:
-  - Reference the specific Jira tracker if one exists (e.g. WINC-1931)
+  - Reference the specific Jira tracker if one exists
   - Identify whether the failure is a precondition vs product assertion
   - State whether this is a known flake pattern or a new regression
   - For persistent failures: name the specific component owner and
@@ -1555,14 +1552,14 @@ Do NOT classify as product_bug solely because:
 
 - SSH/bastion failures (exit status 255, connection refused on port 22)
   with no test assertion reached → **transient**, component
-  "test-infrastructure (SSH connectivity)". Reference WINC-1931.
+  "test-infrastructure (SSH connectivity)".
 - DNS resolution failures → **system_issue**
 - Cloud quota/capacity exceeded → **system_issue**
 - Test assertion comparing wrong expected value → **automation_bug**
 - Pod CrashLoopBackOff with product container logs showing a panic →
   **product_bug**
-- Windows node restarted during CA/cert rotation → **transient**,
-  reference WINC-1931. This is a known flake, never product_bug.
+- Windows node restarted during CA/cert rotation → **transient**.
+  This is a known flake, never product_bug.
 - Container task/process not found during exec → **automation_bug**
   or **transient** (runtime instability), never product_bug.
 - Timeout waiting for a condition that intermittently takes too long →

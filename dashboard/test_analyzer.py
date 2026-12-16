@@ -175,7 +175,7 @@ class TestDetectTimeoutFlake:
         )
         assert result is not None
         assert result['classification'] == 'transient'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_cert_rotation_timeout(self):
         """Kubelet CA rotation timeout should match."""
@@ -186,7 +186,7 @@ class TestDetectTimeoutFlake:
         )
         assert result is not None
         assert result['classification'] == 'transient'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_not_ready_after_minutes(self):
         """Node not ready after N minutes should match."""
@@ -204,7 +204,7 @@ class TestDetectTimeoutFlake:
         )
         assert result is not None
         assert result['classification'] == 'transient'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_timed_out_waiting_for_the_condition(self):
         """OCP-84267: 'timed out waiting for the condition' with article."""
@@ -214,7 +214,7 @@ class TestDetectTimeoutFlake:
         )
         assert result is not None
         assert result['classification'] == 'transient'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_csi_daemonset_not_ready_5m0s(self):
         """OCP-66352: CSI daemonset 'not ready after waiting up to 5m0s'."""
@@ -225,7 +225,7 @@ class TestDetectTimeoutFlake:
         )
         assert result is not None
         assert result['classification'] == 'transient'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_no_pass_rate_skips(self):
         """Missing pass rate should not pre-classify."""
@@ -597,7 +597,7 @@ class TestAnalyzeFailureIntegration:
         )
         assert result['pre_classified'] is True
         assert result['pre_classifier'] == 'known_flaky_test_detector'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
         assert result['cost'] == 0.0
 
     def test_no_client_returns_failed(self, monkeypatch):
@@ -626,7 +626,7 @@ class TestDetectKnownFlakyTest:
         )
         assert result is not None
         assert result['pre_classifier'] == 'known_flaky_test_detector'
-        assert 'WINC-1931' in result['suggested_action']
+        assert 'WINC-1931' not in result['suggested_action']
 
     def test_cert_rotation(self):
         result = detect_known_flaky_test(
