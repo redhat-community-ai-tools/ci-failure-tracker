@@ -340,3 +340,9 @@ class TestGetTestClassificationsDB:
         assert len(execute_calls) <= 2, (
             f"Expected at most 2 queries, got {len(execute_calls)}"
         )
+
+        # Verify returned classifications match expected values
+        assert result['OCP-12345::4.21'] == 'product_bug'
+        assert result['OCP-67890::4.21'] == 'transient'
+        assert result['OCP-11111::4.21'] is None
+        assert result['OCP-99999::4.21'] == 'automation_bug'

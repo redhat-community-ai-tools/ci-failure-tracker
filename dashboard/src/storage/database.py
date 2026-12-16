@@ -1052,48 +1052,53 @@ class DashboardDatabase:
 
         cursor = self.conn.cursor()
         result = {
-            f"{tn}::{ver}": None for tn, ver in test_names_versions
+            f"{test_name}::{version}": None
+            for test_name, version in test_names_versions
         }
 
-        # Build VALUES clause for batch IN query
-        values_placeholders = ', '.join(
-            ['(?, ?)'] * len(test_names_versions)
-        )
-        params = [v for pair in test_names_versions for v in pair]
-
-        # Batch query 1: manual classifications from test_results
-        cursor.execute(f"""
-            SELECT test_name, version, manual_classification
-            FROM (
-                SELECT test_name, version, manual_classification,
-                       ROW_NUMBER() OVER (
-                           PARTITION BY test_name, version
-                           ORDER BY timestamp DESC
-                       ) AS rn
-                FROM test_results
-                WHERE (test_name, version) IN (VALUES {values_placeholders})
-                AND manual_classification IS NOT NULL
-            )
-            WHERE rn = 1
-        """, params)
+        # Chunk size chosen to stay well under SQLite's
+        # SQLITE_MAX_VARIABLE_NUMBER (999 on older builds).
+        # 400 pairs = 800 params, safely below the limit.
+        chunk_size = 400
 
         manual_found = set()
-        for row in cursor.fetchall():
-            key = f"{row['test_name']}::{row['version']}"
-            if row['manual_classification']:
-                result[key] = row['manual_classification']
-                manual_found.add((row['test_name'], row['version']))
+
+        # Batch query 1: manual classifications from test_results
+        for i in range(0, len(test_names_versions), chunk_size):
+            chunk = test_names_versions[i:i + chunk_size]
+            placeholders = ','.join(['(?,?)'] * len(chunk))
+            batch_params = [v for pair in chunk for v in pair]
+
+            cursor.execute(f"""
+                SELECT test_name, version, manual_classification
+                FROM (
+                    SELECT test_name, version, manual_classification,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY test_name, version
+                               ORDER BY timestamp DESC
+                           ) AS rn
+                    FROM test_results
+                    WHERE (test_name, version) IN (VALUES {placeholders})
+                    AND manual_classification IS NOT NULL
+                )
+                WHERE rn = 1
+            """, batch_params)
+
+            for row in cursor.fetchall():
+                key = f"{row['test_name']}::{row['version']}"
+                if row['manual_classification']:
+                    result[key] = row['manual_classification']
+                    manual_found.add((row['test_name'], row['version']))
 
         # Batch query 2: AI classifications for remaining pairs
         remaining = [
             pair for pair in test_names_versions
             if pair not in manual_found
         ]
-        if remaining:
-            remaining_placeholders = ', '.join(
-                ['(?, ?)'] * len(remaining)
-            )
-            remaining_params = [v for pair in remaining for v in pair]
+        for i in range(0, len(remaining), chunk_size):
+            chunk = remaining[i:i + chunk_size]
+            placeholders = ','.join(['(?,?)'] * len(chunk))
+            batch_params = [v for pair in chunk for v in pair]
 
             cursor.execute(f"""
                 SELECT test_name, version, failure_type
@@ -1105,11 +1110,11 @@ class DashboardDatabase:
                            ) AS rn
                     FROM ai_analyses
                     WHERE (test_name, version)
-                        IN (VALUES {remaining_placeholders})
+                        IN (VALUES {placeholders})
                     AND failure_type IS NOT NULL
                 )
                 WHERE rn = 1
-            """, remaining_params)
+            """, batch_params)
 
             for row in cursor.fetchall():
                 key = f"{row['test_name']}::{row['version']}"
