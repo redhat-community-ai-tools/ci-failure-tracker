@@ -26,6 +26,19 @@ from storage.database import DashboardDatabase
 from web.server import create_app
 
 
+def _extract_update_test_rankings_body(html):
+    """Extract the body of updateTestRankings from rendered HTML."""
+    script_pattern = re.compile(
+        r'<\s*script\b[^>]*>(.*?)<\s*/\s*script\b[^>]*>',
+        re.IGNORECASE | re.DOTALL,
+    )
+    matches = script_pattern.findall(html)
+    for block in reversed(matches):
+        if 'updateTestRankings' in block:
+            return extract_function_body(block, 'updateTestRankings')
+    raise AssertionError("No <script> block containing updateTestRankings found")
+
+
 @pytest.fixture
 def db():
     """Create a temporary database with test data."""
@@ -169,20 +182,7 @@ class TestClassificationBadgeRendering:
     def test_badge_uses_class_colors(self, client):
         """updateTestRankings references classColors for badge styling."""
         response = client.get('/')
-        html = response.data.decode('utf-8')
-        script_pattern = re.compile(
-            r'<\s*script\b[^>]*>(.*?)<\s*/\s*script\b[^>]*>',
-            re.IGNORECASE | re.DOTALL,
-        )
-        matches = script_pattern.findall(html)
-        script = None
-        for block in reversed(matches):
-            if 'updateTestRankings' in block:
-                script = block
-                break
-        assert script is not None, "Script with updateTestRankings not found"
-
-        func_body = extract_function_body(script, 'updateTestRankings')
+        func_body = _extract_update_test_rankings_body(response.data.decode('utf-8'))
         assert 'classColors' in func_body, \
             "updateTestRankings must use classColors for badge colors"
         assert 'classNames' in func_body, \
@@ -191,20 +191,7 @@ class TestClassificationBadgeRendering:
     def test_badge_renders_for_known_classification(self, client):
         """Badge span is rendered when test.classification is set."""
         response = client.get('/')
-        html = response.data.decode('utf-8')
-        script_pattern = re.compile(
-            r'<\s*script\b[^>]*>(.*?)<\s*/\s*script\b[^>]*>',
-            re.IGNORECASE | re.DOTALL,
-        )
-        matches = script_pattern.findall(html)
-        script = None
-        for block in reversed(matches):
-            if 'updateTestRankings' in block:
-                script = block
-                break
-        assert script is not None
-
-        func_body = extract_function_body(script, 'updateTestRankings')
+        func_body = _extract_update_test_rankings_body(response.data.decode('utf-8'))
         # The badge should be conditional on test.classification existing
         assert 'test.classification' in func_body, \
             "Badge rendering must check test.classification"
@@ -215,20 +202,7 @@ class TestClassificationBadgeRendering:
     def test_no_badge_without_classification(self, client):
         """When classification is null, no badge span is rendered."""
         response = client.get('/')
-        html = response.data.decode('utf-8')
-        script_pattern = re.compile(
-            r'<\s*script\b[^>]*>(.*?)<\s*/\s*script\b[^>]*>',
-            re.IGNORECASE | re.DOTALL,
-        )
-        matches = script_pattern.findall(html)
-        script = None
-        for block in reversed(matches):
-            if 'updateTestRankings' in block:
-                script = block
-                break
-        assert script is not None
-
-        func_body = extract_function_body(script, 'updateTestRankings')
+        func_body = _extract_update_test_rankings_body(response.data.decode('utf-8'))
         # The badge rendering must be conditional (if test.classification)
         assert 'if (test.classification)' in func_body, \
             "Badge must only render when classification exists"
@@ -237,20 +211,7 @@ class TestClassificationBadgeRendering:
         """Unknown classification values use a gray fallback color,
         not a known classification color (negative test per AGENTS.md rule 8)."""
         response = client.get('/')
-        html = response.data.decode('utf-8')
-        script_pattern = re.compile(
-            r'<\s*script\b[^>]*>(.*?)<\s*/\s*script\b[^>]*>',
-            re.IGNORECASE | re.DOTALL,
-        )
-        matches = script_pattern.findall(html)
-        script = None
-        for block in reversed(matches):
-            if 'updateTestRankings' in block:
-                script = block
-                break
-        assert script is not None
-
-        func_body = extract_function_body(script, 'updateTestRankings')
+        func_body = _extract_update_test_rankings_body(response.data.decode('utf-8'))
         # Should have a fallback color for unknown types
         assert '#6b7280' in func_body, \
             "Unknown classification must use fallback gray color #6b7280"

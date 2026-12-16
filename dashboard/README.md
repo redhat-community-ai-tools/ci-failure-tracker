@@ -161,7 +161,7 @@ oc get route winc-dashboard -o jsonpath='{.spec.host}'
 - **Summary Cards**: Average pass rate, total tests, trend indicators
 - **Pass Rate Trend**: Line chart showing daily pass rates
 - **Version Comparison**: Compare 4.21 vs 4.22 performance
-- **Test Rankings**: Lowest performing tests with pass rates
+- **Test Rankings**: Lowest performing tests with classification badges and pass rates
 
 ### Test Logs
 

@@ -93,7 +93,7 @@ When you open http://localhost:8080, you'll see:
 #### Bottom Section - Test Rankings
 - **Lowest Performing Tests**: Table showing which tests are failing most
 - Tests are sorted worst-first (0% at top, 100% at bottom)
-- Shows test description, version, number of runs, and pass rate
+- Shows test description, version, classification badge, number of runs, and pass rate
 
 ### Filters
 
