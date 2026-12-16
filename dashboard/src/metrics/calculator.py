@@ -135,6 +135,11 @@ class MetricsCalculator:
             for test in limited:
                 test['classification'] = None
 
+        # Clear stale classification badges for tests that now pass 100%
+        for test in limited:
+            if test.get('pass_rate') == 100.0:
+                test['classification'] = None
+
         return limited
 
     def get_version_comparison(
