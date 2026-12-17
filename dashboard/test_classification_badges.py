@@ -295,3 +295,54 @@ class TestGetTestClassificationsDB:
         """Non-existent test returns None."""
         result = db.get_test_classifications([('OCP-00000', '4.21')])
         assert result['OCP-00000::4.21'] is None
+
+    def test_batch_query_efficiency(self, db):
+        """Verify get_test_classifications uses at most 2 queries."""
+        pairs = [
+            ('OCP-12345', '4.21'),
+            ('OCP-67890', '4.21'),
+            ('OCP-11111', '4.21'),
+            ('OCP-99999', '4.21'),
+        ]
+
+        execute_calls = []
+        real_conn = db.conn
+
+        class CountingConnection:
+            """Wrapper that counts cursor().execute() calls."""
+
+            def __init__(self, conn):
+                self._conn = conn
+
+            def cursor(self):
+                real_cursor = self._conn.cursor()
+
+                class TrackedCursor:
+                    def execute(self_cursor, sql, *args, **kwargs):
+                        execute_calls.append(sql)
+                        return real_cursor.execute(sql, *args, **kwargs)
+
+                    def fetchall(self_cursor):
+                        return real_cursor.fetchall()
+
+                    def fetchone(self_cursor):
+                        return real_cursor.fetchone()
+
+                return TrackedCursor()
+
+        db.conn = CountingConnection(real_conn)
+        try:
+            result = db.get_test_classifications(pairs)
+        finally:
+            db.conn = real_conn
+
+        assert len(result) == 4
+        assert len(execute_calls) <= 2, (
+            f"Expected at most 2 queries, got {len(execute_calls)}"
+        )
+
+        # Verify returned classifications match expected values
+        assert result['OCP-12345::4.21'] == 'product_bug'
+        assert result['OCP-67890::4.21'] == 'transient'
+        assert result['OCP-11111::4.21'] is None
+        assert result['OCP-99999::4.21'] == 'automation_bug'
