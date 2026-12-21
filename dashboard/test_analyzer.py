@@ -1780,6 +1780,41 @@ class TestModelFallback:
         assert result['analysis_mode'] == 'failed'
         assert result['needs_human_review'] is True
 
+    def test_all_models_timeout(self, monkeypatch):
+        """All models time out -> error reports the actual fallback timeout."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            raise analyzer_module.requests.exceptions.Timeout(
+                'read timed out'
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = [
+            'rits/THUDM/glm-5.3',
+            'rits/ibm-granite/muse-spark-open',
+        ]
+
+        result = analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        assert result['analysis_mode'] == 'failed'
+        assert result['needs_human_review'] is True
+        # The error must report the actual fallback timeout (2x base),
+        # not the base timeout_seconds.
+        expected_timeout = min(
+            analyzer.timeout_seconds * AI_FALLBACK_TIMEOUT_MULTIPLIER,
+            AI_MAX_TIMEOUT_SECONDS,
+        )
+        assert f'{expected_timeout}s' in result['root_cause']
+
     def test_single_model_backwards_compat(self, monkeypatch):
         """Only ai.model set (no fallback list) -> works as before."""
         monkeypatch.setenv('ENMAAS_KEY', 'test-key')
@@ -1845,10 +1880,7 @@ class TestModelFallback:
 
     def test_shipped_config_has_fallback_models(self):
         """config.yaml must include fallback_models (rule 11)."""
-        config_path = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), 'config.yaml'
-        )
-        with open(config_path) as f:
+        with open('config.yaml') as f:
             config = yaml.safe_load(f)
         fallback = config['ai']['fallback_models']
         assert isinstance(fallback, list)

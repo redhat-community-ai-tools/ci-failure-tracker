@@ -32,7 +32,7 @@ AI_DEFAULT_MODEL = 'rits/ibm-granite/ergo'
 # ai.api_key_env in config.yaml; the key value itself belongs in a Secret.
 AI_DEFAULT_API_KEY_ENV = 'ENMAAS_KEY'
 AI_DEFAULT_PROVIDER = 'enmaas'
-# Read timeout for one AI completion. Thinking models (GLM, DeepSeek) can
+# Read timeout for one AI completion. Thinking models (GLM, Ergo) can
 # take minutes on a large failure log; 120s killed legitimate analyses.
 AI_DEFAULT_TIMEOUT_SECONDS = 300
 AI_MIN_TIMEOUT_SECONDS = 10
@@ -1170,16 +1170,17 @@ class HybridFailureAnalyzer:
 
         # Step 2b: If primary model failed, try fallback models with
         # doubled timeout (see issue #326).
+        last_timeout = self.timeout_seconds
         if not api_result and self.fallback_models:
             fallback_timeout = min(
                 self.timeout_seconds * AI_FALLBACK_TIMEOUT_MULTIPLIER,
                 AI_MAX_TIMEOUT_SECONDS,
             )
+            last_timeout = fallback_timeout
             for fallback_model in self.fallback_models:
                 logger.info(
-                    "Primary model failed, trying fallback: %s "
-                    "(timeout: %ss)",
-                    fallback_model, fallback_timeout,
+                    f"Primary model failed, trying fallback: "
+                    f"{fallback_model} (timeout: {fallback_timeout}s)"
                 )
                 self.timeout_error = False
                 api_result, fallback_reason = self._try_api_analysis(
@@ -1229,7 +1230,7 @@ class HybridFailureAnalyzer:
             return {
                 'error': 'AI analysis timed out',
                 'root_cause': (
-                    f'AI analysis timed out after {self.timeout_seconds}s. '
+                    f'AI analysis timed out after {last_timeout}s. '
                     'The model was still generating: raise '
                     'ai.timeout_seconds in the ConfigMap and retry.'),
                 'component': 'glm-ai',
@@ -1269,12 +1270,6 @@ class HybridFailureAnalyzer:
         """
         Analyze failure using the configured AI provider with a
         structured prompt.
-
-        Args:
-            model: Override the instance model for this call. Used by
-                the fallback rotation to try alternative models.
-            timeout_seconds: Override the instance timeout for this
-                call. Fallback models use a doubled timeout.
 
         Returns:
             Tuple of `(analysis, fallback_reason)`. `analysis` is the

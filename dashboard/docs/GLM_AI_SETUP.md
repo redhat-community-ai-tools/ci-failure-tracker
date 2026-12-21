@@ -1,11 +1,11 @@
 # GLM AI Setup for AI-Powered Failure Analysis
 
-The dashboard supports AI-powered failure analysis using DeepSeek-V4.1-Flash
+The dashboard supports AI-powered failure analysis using Ergo
 served via RITS through the internal enMaas OpenAI-compatible gateway.
 
 ## Prerequisites
 
-1. An enMaas API key with access to `rits/deepseek-ai/DeepSeek-V4.1-Flash-1017`
+1. An enMaas API key with access to `rits/ibm-granite/ergo`
 
 ## Setup Steps
 
@@ -24,7 +24,7 @@ curl -Ss https://api.enmaas.devshift.net/v1/models \
   -H "Authorization: Bearer $ENMAAS_KEY"
 ```
 
-The model used by the dashboard is `rits/deepseek-ai/DeepSeek-V4.1-Flash-1017`.
+The model used by the dashboard is `rits/ibm-granite/ergo`.
 
 ### Provider and key
 
@@ -37,18 +37,24 @@ host is ignored.
 ai:
   provider: "enmaas"
   endpoint: "https://api.enmaas.devshift.net/v1/chat/completions"
-  model: "rits/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+  model: "rits/ibm-granite/ergo"
   api_key_env: "ENMAAS_KEY" # name of the env var holding the key
   timeout_seconds: 300
+  fallback_models:
+    - "rits/THUDM/glm-5.3"
+    - "rits/ibm-granite/muse-spark-open"
+    - "rits/ibm-granite/inkling-2-small"
 ```
 
-`endpoint`, `model`, `api_key_env`, and `timeout_seconds` may be
-overridden individually; the key value itself lives in a Secret and
-never in the ConfigMap. `timeout_seconds` (default 300, allowed 10-1800)
-is the read timeout for one completion: thinking models can take minutes
-on a large failure log, and the server's gunicorn `--timeout` (600) and
-the Route timeout (1900s) must stay above it, otherwise the worker or the
-router cuts the request short.
+`endpoint`, `model`, `api_key_env`, `timeout_seconds`, and
+`fallback_models` may be overridden individually; the key value itself
+lives in a Secret and never in the ConfigMap. `timeout_seconds`
+(default 300, allowed 10-1800) is the read timeout for one completion:
+thinking models can take minutes on a large failure log, and the
+server's gunicorn `--timeout` (600) and the Route timeout (1900s) must
+stay above it, otherwise the worker or the router cuts the request
+short. Fallback models automatically use 2× this value (capped at
+1800s) to give slower models time to complete.
 
 The deployment wires `ENMAAS_KEY` from the `enmaas-api-key` Secret
 (optional, so the pod starts without it).
@@ -87,7 +93,7 @@ oc logs deployment/winc-dashboard-poc -c dashboard | grep -i glm
 
 You should see:
 ```
-AI client initialized (provider: enmaas, model: rits/deepseek-ai/DeepSeek-V4.1-Flash-1017, endpoint: https://api.enmaas.devshift.net/v1/chat/completions)
+AI client initialized (provider: enmaas, model: rits/ibm-granite/ergo, endpoint: https://api.enmaas.devshift.net/v1/chat/completions)
 ```
 
 ## How It Works
@@ -120,7 +126,11 @@ The gateway endpoint and model are optional settings in
 ```yaml
 ai:
   endpoint: "https://api.enmaas.devshift.net/v1/chat/completions"
-  model: "rits/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+  model: "rits/ibm-granite/ergo"
+  fallback_models:
+    - "rits/THUDM/glm-5.3"
+    - "rits/ibm-granite/muse-spark-open"
+    - "rits/ibm-granite/inkling-2-small"
 ```
 
 Built-in code defaults match these values and are used when the
