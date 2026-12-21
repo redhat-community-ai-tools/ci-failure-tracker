@@ -27,7 +27,7 @@ LOW_CONFIDENCE_THRESHOLD = 60
 # deliberately not configurable: the endpoint allow-list below is the only
 # host this deployment may send its credential to.
 AI_DEFAULT_ENDPOINT = 'https://api.enmaas.devshift.net/v1/chat/completions'
-AI_DEFAULT_MODEL = 'rits/ibm-granite/ergo'
+AI_DEFAULT_MODEL = 'rits/Amazon-FMR/Ergo'
 # Environment variable consulted for the API key. Overridable through
 # ai.api_key_env in config.yaml; the key value itself belongs in a Secret.
 AI_DEFAULT_API_KEY_ENV = 'ENMAAS_KEY'

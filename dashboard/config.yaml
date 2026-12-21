@@ -337,7 +337,7 @@ schedule:
 ai:
   provider: "enmaas"
   endpoint: "https://api.enmaas.devshift.net/v1/chat/completions"
-  model: "rits/ibm-granite/ergo"
+  model: "rits/Amazon-FMR/Ergo"
   api_key_env: "ENMAAS_KEY"
   # Read timeout for one completion. Thinking models can take minutes on
   # a large failure log; keep this below the server's gunicorn --timeout
@@ -349,6 +349,6 @@ ai:
   # attempt uses 2x the configured timeout_seconds. Remove a model
   # from this list if it is retired from the EnMaaS gateway.
   fallback_models:
-    - "rits/THUDM/glm-5.3"
-    - "rits/ibm-granite/muse-spark-open"
-    - "rits/ibm-granite/inkling-2-small"
+    - "rits/zai-org/glm-5-3"
+    - "rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4"
+    - "rits/thinkingmachines/Inkling-2-Small"

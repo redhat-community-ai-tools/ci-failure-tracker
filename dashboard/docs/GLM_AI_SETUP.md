@@ -5,7 +5,7 @@ served via RITS through the internal enMaas OpenAI-compatible gateway.
 
 ## Prerequisites
 
-1. An enMaas API key with access to `rits/ibm-granite/ergo`
+1. An enMaas API key with access to `rits/Amazon-FMR/Ergo`
 
 ## Setup Steps
 
@@ -24,7 +24,7 @@ curl -Ss https://api.enmaas.devshift.net/v1/models \
   -H "Authorization: Bearer $ENMAAS_KEY"
 ```
 
-The model used by the dashboard is `rits/ibm-granite/ergo`.
+The model used by the dashboard is `rits/Amazon-FMR/Ergo`.
 
 ### Provider and key
 
@@ -37,13 +37,13 @@ host is ignored.
 ai:
   provider: "enmaas"
   endpoint: "https://api.enmaas.devshift.net/v1/chat/completions"
-  model: "rits/ibm-granite/ergo"
+  model: "rits/Amazon-FMR/Ergo"
   api_key_env: "ENMAAS_KEY" # name of the env var holding the key
   timeout_seconds: 300
   fallback_models:
-    - "rits/THUDM/glm-5.3"
-    - "rits/ibm-granite/muse-spark-open"
-    - "rits/ibm-granite/inkling-2-small"
+    - "rits/zai-org/glm-5-3"
+    - "rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4"
+    - "rits/thinkingmachines/Inkling-2-Small"
 ```
 
 `endpoint`, `model`, `api_key_env`, `timeout_seconds`, and
@@ -93,7 +93,7 @@ oc logs deployment/winc-dashboard-poc -c dashboard | grep -i glm
 
 You should see:
 ```
-AI client initialized (provider: enmaas, model: rits/ibm-granite/ergo, endpoint: https://api.enmaas.devshift.net/v1/chat/completions)
+AI client initialized (provider: enmaas, model: rits/Amazon-FMR/Ergo, endpoint: https://api.enmaas.devshift.net/v1/chat/completions)
 ```
 
 ## How It Works
@@ -126,11 +126,11 @@ The gateway endpoint and model are optional settings in
 ```yaml
 ai:
   endpoint: "https://api.enmaas.devshift.net/v1/chat/completions"
-  model: "rits/ibm-granite/ergo"
+  model: "rits/Amazon-FMR/Ergo"
   fallback_models:
-    - "rits/THUDM/glm-5.3"
-    - "rits/ibm-granite/muse-spark-open"
-    - "rits/ibm-granite/inkling-2-small"
+    - "rits/zai-org/glm-5-3"
+    - "rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4"
+    - "rits/thinkingmachines/Inkling-2-Small"
 ```
 
 Built-in code defaults match these values and are used when the

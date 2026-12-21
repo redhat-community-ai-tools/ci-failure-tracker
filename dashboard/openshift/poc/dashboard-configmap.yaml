@@ -82,13 +82,13 @@ data:
     ai:
       provider: "enmaas"
       endpoint: "https://api.enmaas.devshift.net/v1/chat/completions"
-      model: "rits/ibm-granite/ergo"
+      model: "rits/Amazon-FMR/Ergo"
       api_key_env: "ENMAAS_KEY"
       timeout_seconds: 300
       fallback_models:
-        - "rits/THUDM/glm-5.3"
-        - "rits/ibm-granite/muse-spark-open"
-        - "rits/ibm-granite/inkling-2-small"
+        - "rits/zai-org/glm-5-3"
+        - "rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4"
+        - "rits/thinkingmachines/Inkling-2-Small"
 
     web:
       host: "0.0.0.0"

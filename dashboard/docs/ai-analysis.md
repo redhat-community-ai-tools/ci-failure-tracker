@@ -12,7 +12,7 @@ The system uses a **2-tier approach**:
    built-in pre-classifiers with no AI call
 2. **GLM AI (enMaas)** - Failures that are not pre-classified are
    analyzed with the Ergo model via the internal enMaas OpenAI-compatible
-   gateway (model `rits/ibm-granite/ergo`)
+   gateway (model `rits/Amazon-FMR/Ergo`)
 
 **No API key required!** Pattern matching always works, even without
 the API key variable named by `ai.api_key_env` (default `ENMAAS_KEY`)
@@ -52,7 +52,7 @@ oc apply -f openshift/poc/dashboard-deployment.yaml
 oc rollout restart deployment/winc-dashboard-poc
 ```
 
-**Verify:** check the logs for `AI client initialized (provider: enmaas, model: rits/ibm-granite/ergo, endpoint: https://api.enmaas.devshift.net/v1/chat/completions)`.
+**Verify:** check the logs for `AI client initialized (provider: enmaas, model: rits/Amazon-FMR/Ergo, endpoint: https://api.enmaas.devshift.net/v1/chat/completions)`.
 
 ## Using the Feature
 

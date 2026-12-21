@@ -1453,7 +1453,7 @@ class TestModelConfiguration:
     def test_shipped_config_uses_ergo(self):
         """Regression: DeepSeek was removed; Ergo is the new default."""
         assert self._shipped_config()['ai']['model'] == \
-            'rits/ibm-granite/ergo'
+            'rits/Amazon-FMR/Ergo'
 
     def test_analyzer_sends_configured_model(self, monkeypatch):
         monkeypatch.setenv('ENMAAS_KEY', 'test-key')
@@ -1697,7 +1697,7 @@ class TestModelFallback:
 
         monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
         analyzer = HybridFailureAnalyzer()
-        analyzer.fallback_models = ['rits/THUDM/glm-5.3']
+        analyzer.fallback_models = ['rits/zai-org/glm-5-3']
 
         result = analyzer.analyze_failure(
             test_name='OCP-11111',
@@ -1730,7 +1730,7 @@ class TestModelFallback:
 
         monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
         analyzer = HybridFailureAnalyzer()
-        analyzer.fallback_models = ['rits/THUDM/glm-5.3']
+        analyzer.fallback_models = ['rits/zai-org/glm-5-3']
 
         analyzer.analyze_failure(
             test_name='OCP-11111',
@@ -1772,7 +1772,7 @@ class TestModelFallback:
         analyzer = HybridFailureAnalyzer()
         # Set timeout_seconds high enough that 2x would exceed the max
         analyzer.timeout_seconds = 1000
-        analyzer.fallback_models = ['rits/THUDM/glm-5.3']
+        analyzer.fallback_models = ['rits/zai-org/glm-5-3']
 
         analyzer.analyze_failure(
             test_name='OCP-11111',
@@ -1801,8 +1801,8 @@ class TestModelFallback:
         monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
         analyzer = HybridFailureAnalyzer()
         analyzer.fallback_models = [
-            'rits/THUDM/glm-5.3',
-            'rits/ibm-granite/muse-spark-open',
+            'rits/zai-org/glm-5-3',
+            'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4',
         ]
 
         result = analyzer.analyze_failure(
@@ -1829,8 +1829,8 @@ class TestModelFallback:
         monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
         analyzer = HybridFailureAnalyzer()
         analyzer.fallback_models = [
-            'rits/THUDM/glm-5.3',
-            'rits/ibm-granite/muse-spark-open',
+            'rits/zai-org/glm-5-3',
+            'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4',
         ]
 
         result = analyzer.analyze_failure(
@@ -1884,13 +1884,13 @@ class TestModelFallback:
         path.write_text(
             'ai:\n'
             '  fallback_models:\n'
-            '    - "rits/THUDM/glm-5.3"\n'
-            '    - "rits/ibm-granite/muse-spark-open"\n'
+            '    - "rits/zai-org/glm-5-3"\n'
+            '    - "rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4"\n'
         )
         settings = analyzer_module._load_ai_settings(str(path))
         assert settings['fallback_models'] == [
-            'rits/THUDM/glm-5.3',
-            'rits/ibm-granite/muse-spark-open',
+            'rits/zai-org/glm-5-3',
+            'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4',
         ]
 
     def test_fallback_models_empty_strings_filtered(self, tmp_path):
@@ -1899,12 +1899,12 @@ class TestModelFallback:
         path.write_text(
             'ai:\n'
             '  fallback_models:\n'
-            '    - "rits/THUDM/glm-5.3"\n'
+            '    - "rits/zai-org/glm-5-3"\n'
             '    - ""\n'
             '    - "   "\n'
         )
         settings = analyzer_module._load_ai_settings(str(path))
-        assert settings['fallback_models'] == ['rits/THUDM/glm-5.3']
+        assert settings['fallback_models'] == ['rits/zai-org/glm-5-3']
 
     def test_fallback_models_non_list_ignored(self, tmp_path):
         """Non-list fallback_models uses default (empty)."""
@@ -1943,8 +1943,8 @@ class TestModelFallback:
         monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
         analyzer = HybridFailureAnalyzer()
         analyzer.fallback_models = [
-            'rits/THUDM/glm-5.3',
-            'rits/ibm-granite/muse-spark-open',
+            'rits/zai-org/glm-5-3',
+            'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4',
         ]
 
         result = analyzer.analyze_failure(
@@ -1958,10 +1958,10 @@ class TestModelFallback:
         assert result['analysis_mode'] == 'glm-ai'
         assert len(call_models) == 3
         assert call_models[0] == analyzer.model  # primary
-        assert call_models[1] == 'rits/THUDM/glm-5.3'
-        assert call_models[2] == 'rits/ibm-granite/muse-spark-open'
+        assert call_models[1] == 'rits/zai-org/glm-5-3'
+        assert call_models[2] == 'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4'
         assert 'fallback model' in result['review_reason']
-        assert 'muse-spark-open' in result['review_reason']
+        assert 'Muse-Spark-Open' in result['review_reason']
 
     def test_no_fallback_when_primary_succeeds(self, monkeypatch):
         """Primary model succeeds -> no fallback attempted."""
@@ -1977,7 +1977,7 @@ class TestModelFallback:
 
         monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
         analyzer = HybridFailureAnalyzer()
-        analyzer.fallback_models = ['rits/THUDM/glm-5.3']
+        analyzer.fallback_models = ['rits/zai-org/glm-5-3']
 
         result = analyzer.analyze_failure(
             test_name='OCP-11111',
