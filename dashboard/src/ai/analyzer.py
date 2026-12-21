@@ -99,7 +99,7 @@ def _validate_endpoint(endpoint: str) -> str:
     return AI_DEFAULT_ENDPOINT
 
 
-def _load_ai_settings(config_path: str = 'config.yaml') -> Dict[str, str]:
+def _load_ai_settings(config_path: str = 'config.yaml') -> Dict[str, Any]:
     """
     Load the AI endpoint, model, API-key variable name, timeout, and
     fallback models from config.yaml ('ai' section). enMaas is the only
@@ -1303,7 +1303,7 @@ class HybridFailureAnalyzer:
             explains when the analysis was derived from the partial
             reasoning stream instead of final content, None otherwise.
         """
-        use_model = model or self.model
+        use_model = model if model is not None else self.model
         use_timeout = timeout_seconds if timeout_seconds is not None else self.timeout_seconds
         try:
             if not use_model or not self.endpoint:
