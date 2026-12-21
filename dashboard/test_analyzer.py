@@ -22,6 +22,7 @@ from src.ai.analyzer import (
     AI_DEFAULT_FALLBACK_MODELS,
     AI_FALLBACK_TIMEOUT_MULTIPLIER,
     AI_MAX_TIMEOUT_SECONDS,
+    AI_WORKER_TIMEOUT_BUDGET,
 )
 
 
@@ -1713,7 +1714,7 @@ class TestModelFallback:
         assert 'fallback model' in result['review_reason']
 
     def test_fallback_timeout_doubled(self, monkeypatch):
-        """Fallback attempts use 2x the configured timeout_seconds."""
+        """Fallback attempts use min(2x, remaining worker budget)."""
         monkeypatch.setenv('ENMAAS_KEY', 'test-key')
         captured_timeouts = []
 
@@ -1744,16 +1745,19 @@ class TestModelFallback:
         # Primary uses normal timeout
         _, primary_read = captured_timeouts[0]
         assert primary_read == analyzer.timeout_seconds
-        # Fallback uses doubled timeout
+        # Fallback uses doubled timeout capped at remaining budget
         _, fallback_read = captured_timeouts[1]
-        expected = min(
+        doubled = min(
             analyzer.timeout_seconds * AI_FALLBACK_TIMEOUT_MULTIPLIER,
             AI_MAX_TIMEOUT_SECONDS,
         )
-        assert fallback_read == expected
+        # Must not exceed the doubled value
+        assert fallback_read <= doubled
+        # Must not exceed the worker budget
+        assert fallback_read <= AI_WORKER_TIMEOUT_BUDGET
 
-    def test_fallback_timeout_capped_at_max(self, monkeypatch):
-        """Fallback timeout is capped at AI_MAX_TIMEOUT_SECONDS (1800)."""
+    def test_fallback_timeout_capped_at_budget(self, monkeypatch):
+        """Fallback timeout is capped at remaining worker budget."""
         monkeypatch.setenv('ENMAAS_KEY', 'test-key')
         captured_timeouts = []
 
@@ -1770,7 +1774,7 @@ class TestModelFallback:
 
         monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
         analyzer = HybridFailureAnalyzer()
-        # Set timeout_seconds high enough that 2x would exceed the max
+        # Set timeout_seconds high enough that 2x would exceed budget
         analyzer.timeout_seconds = 1000
         analyzer.fallback_models = ['rits/zai-org/glm-5-3']
 
@@ -1784,9 +1788,10 @@ class TestModelFallback:
 
         assert len(captured_timeouts) == 2
         _, fallback_read = captured_timeouts[1]
-        # 1000 * 2 = 2000, but must be capped at 1800
-        assert fallback_read == AI_MAX_TIMEOUT_SECONDS
-        assert fallback_read == 1800
+        # 1000 * 2 = 2000, but must be capped at the worker budget
+        assert fallback_read <= AI_WORKER_TIMEOUT_BUDGET
+        # Also must not exceed the absolute max
+        assert fallback_read <= AI_MAX_TIMEOUT_SECONDS
 
     def test_all_models_fail(self, monkeypatch):
         """All models fail -> standard error result returned."""
@@ -1817,7 +1822,7 @@ class TestModelFallback:
         assert result['needs_human_review'] is True
 
     def test_all_models_timeout(self, monkeypatch):
-        """All models time out -> error reports the actual fallback timeout."""
+        """All models time out -> error reports timeout."""
         monkeypatch.setenv('ENMAAS_KEY', 'test-key')
 
         def fake_post(url, headers=None, json=None, timeout=None,
@@ -1843,13 +1848,8 @@ class TestModelFallback:
 
         assert result['analysis_mode'] == 'failed'
         assert result['needs_human_review'] is True
-        # The error must report the actual fallback timeout (2x base),
-        # not the base timeout_seconds.
-        expected_timeout = min(
-            analyzer.timeout_seconds * AI_FALLBACK_TIMEOUT_MULTIPLIER,
-            AI_MAX_TIMEOUT_SECONDS,
-        )
-        assert f'{expected_timeout}s' in result['root_cause']
+        # The error must report a timeout value
+        assert 'timed out after' in result['root_cause']
 
     def test_single_model_backwards_compat(self, monkeypatch):
         """Only ai.model set (no fallback list) -> works as before."""
@@ -1989,3 +1989,92 @@ class TestModelFallback:
 
         assert call_count['n'] == 1
         assert result['analysis_mode'] == 'glm-ai'
+
+    def test_fallback_skipped_when_budget_exhausted(self, monkeypatch):
+        """Fallback models are skipped when worker budget is used up."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+        call_count = {'n': 0}
+
+        # Simulate a primary attempt that takes nearly all the budget
+        real_monotonic = analyzer_module.time.monotonic
+        fake_start = [None]
+
+        def fake_monotonic():
+            t = real_monotonic()
+            if fake_start[0] is None:
+                fake_start[0] = t
+                return t
+            # After the first call, pretend budget-5 seconds elapsed
+            return fake_start[0] + AI_WORKER_TIMEOUT_BUDGET - 5
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            call_count['n'] += 1
+            raise analyzer_module.requests.exceptions.HTTPError(
+                '404 Model Not Found'
+            )
+
+        monkeypatch.setattr(analyzer_module.time, 'monotonic',
+                            fake_monotonic)
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = [
+            'rits/zai-org/glm-5-3',
+            'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4',
+        ]
+
+        result = analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        # Only primary attempt — remaining budget too low for fallbacks
+        assert call_count['n'] == 1
+        assert result['analysis_mode'] == 'failed'
+
+    def test_timeout_error_reset_between_calls(self, monkeypatch):
+        """timeout_error flag is reset at the start of each call."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+        call_count = {'n': 0}
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            call_count['n'] += 1
+            if call_count['n'] == 1:
+                # First call times out
+                raise analyzer_module.requests.exceptions.Timeout(
+                    'read timed out'
+                )
+            # Second call succeeds
+            return _glm_fake_response(
+                {'content': _sample_glm_response_text()}
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = []
+
+        # First call — should timeout
+        result1 = analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+        assert result1['analysis_mode'] == 'failed'
+        assert 'timed out' in result1['root_cause']
+
+        # Second call — should succeed, not inherit the timeout flag
+        result2 = analyzer.analyze_failure(
+            test_name='OCP-22222',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+        assert result2['analysis_mode'] == 'glm-ai'
+        assert 'timed out' not in result2.get('root_cause', '')

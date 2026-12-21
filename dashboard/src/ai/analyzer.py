@@ -14,6 +14,7 @@ import re
 import requests
 import json
 import logging
+import time
 import yaml
 from typing import Dict, Any, Optional, List, Tuple
 from urllib.parse import urlparse
@@ -44,8 +45,16 @@ AI_MAX_TIMEOUT_SECONDS = 1800
 AI_DEFAULT_FALLBACK_MODELS: List[str] = []
 
 # Multiplier applied to timeout_seconds when retrying with a fallback
-# model, so that a slower model still has time to finish.
+# model, so that a slower model still has time to finish.  The actual
+# timeout used is the *minimum* of this multiplied value and the
+# remaining worker budget (see AI_WORKER_TIMEOUT_BUDGET).
 AI_FALLBACK_TIMEOUT_MULTIPLIER = 2
+
+# Overall wall-clock budget for one analyze_failure call.  This must
+# stay below the gunicorn --timeout (600 s in the shipped Deployment)
+# so the analysis returns a proper error instead of a worker-killed 502.
+# A 10 s safety margin is subtracted before each fallback attempt.
+AI_WORKER_TIMEOUT_BUDGET = 580
 
 # Providers the analyzer will talk to. enmaas is the only supported API;
 # anything else is rejected at load time rather than silently attempted.
@@ -1085,6 +1094,9 @@ class HybridFailureAnalyzer:
         Returns:
             Analysis dictionary with root_cause, component, confidence, etc.
         """
+        # Reset per-call state so a stale flag from a prior call on the
+        # same analyzer instance does not misreport a timeout.
+        self.timeout_error = False
 
         if force_ai:
             logger.info(f"Bypassing pre-classifiers for {test_name} (force_ai), sending directly to GLM")
@@ -1161,6 +1173,7 @@ class HybridFailureAnalyzer:
         # Step 2: Use GLM AI for analysis
         logger.info(f"Analyzing {test_name} with GLM AI")
         used_model = self.model
+        analysis_start = time.monotonic()
         api_result, fallback_reason = self._try_api_analysis(
             test_name, error_message, log_url, platform, version,
             pass_rate=pass_rate,
@@ -1168,31 +1181,31 @@ class HybridFailureAnalyzer:
             pass_rate_context=pass_rate_context,
         )
 
-        # Step 2b: If primary model failed, try fallback models with
-        # doubled timeout (see issue #326).
+        # Step 2b: If primary model failed, try fallback models.
+        # Each fallback timeout is capped at the remaining worker
+        # budget so the total analysis stays within the gunicorn
+        # worker timeout (see issue #326).
         last_timeout = self.timeout_seconds
         if not api_result and self.fallback_models:
-            fallback_timeout = min(
-                self.timeout_seconds * AI_FALLBACK_TIMEOUT_MULTIPLIER,
-                AI_MAX_TIMEOUT_SECONDS,
-            )
-            max_total = (
-                self.timeout_seconds
-                + fallback_timeout * len(self.fallback_models)
-            )
-            if max_total > AI_MAX_TIMEOUT_SECONDS:
-                logger.warning(
-                    f"Fallback rotation may take up to {max_total}s "
-                    f"(primary {self.timeout_seconds}s + "
-                    f"{len(self.fallback_models)} fallbacks × "
-                    f"{fallback_timeout}s); ensure gunicorn/route "
-                    f"timeouts allow it"
-                )
-            last_timeout = fallback_timeout
             for fallback_model in self.fallback_models:
+                elapsed = time.monotonic() - analysis_start
+                remaining = AI_WORKER_TIMEOUT_BUDGET - elapsed
+                if remaining < AI_MIN_TIMEOUT_SECONDS:
+                    logger.warning(
+                        f"Worker budget exhausted after {elapsed:.0f}s; "
+                        f"skipping remaining fallback models"
+                    )
+                    break
+                fallback_timeout = min(
+                    self.timeout_seconds * AI_FALLBACK_TIMEOUT_MULTIPLIER,
+                    AI_MAX_TIMEOUT_SECONDS,
+                    remaining,
+                )
+                last_timeout = fallback_timeout
                 logger.info(
                     f"Primary model failed, trying fallback: "
-                    f"{fallback_model} (timeout: {fallback_timeout}s)"
+                    f"{fallback_model} (timeout: {fallback_timeout:.0f}s, "
+                    f"remaining budget: {remaining:.0f}s)"
                 )
                 self.timeout_error = False
                 api_result, fallback_reason = self._try_api_analysis(

@@ -53,8 +53,9 @@ lives in a Secret and never in the ConfigMap. `timeout_seconds`
 thinking models can take minutes on a large failure log, and the
 server's gunicorn `--timeout` (600) and the Route timeout (1900s) must
 stay above it, otherwise the worker or the router cuts the request
-short. Fallback models automatically use 2× this value (capped at
-1800s) to give slower models time to complete.
+short. Fallback models use up to 2× this value, capped at the
+remaining worker budget so the total analysis never exceeds the
+gunicorn timeout.
 
 The deployment wires `ENMAAS_KEY` from the `enmaas-api-key` Secret
 (optional, so the pod starts without it).

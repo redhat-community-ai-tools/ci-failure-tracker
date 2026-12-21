@@ -105,8 +105,9 @@ analysis_mode: "glm-ai"
   `needs_human_review: true`
 - When the primary model fails (removed from gateway, rate-limited, or
   returning errors), the analyzer tries each model in `ai.fallback_models`
-  in order. Fallback attempts use 2× the configured `timeout_seconds`
-  (capped at 1800s). Results produced by a fallback model are flagged
+  in order. Fallback attempts use up to 2× the configured
+  `timeout_seconds`, capped at the remaining worker budget to prevent
+  gunicorn 502s. Results produced by a fallback model are flagged
   `needs_human_review: true` with a note identifying the fallback model
 
 ## Analysis Statistics
