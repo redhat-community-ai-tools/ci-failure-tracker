@@ -101,8 +101,9 @@ def _validate_endpoint(endpoint: str) -> str:
 
 def _load_ai_settings(config_path: str = 'config.yaml') -> Dict[str, str]:
     """
-    Load the AI endpoint, model, API-key variable name, and timeout
-    from config.yaml ('ai' section). enMaas is the only supported API.
+    Load the AI endpoint, model, API-key variable name, timeout, and
+    fallback models from config.yaml ('ai' section). enMaas is the only
+    supported API.
 
     Falls back to the built-in defaults above when the file is missing,
     unreadable, or not a mapping, when the section is absent or not a
@@ -1290,7 +1291,7 @@ class HybridFailureAnalyzer:
         test_repo_changes: Optional[Dict[str, Any]] = None,
         pass_rate_context: Optional[Dict[str, Any]] = None,
         model: Optional[str] = None,
-        timeout_seconds: Optional[int] = None,
+        timeout_seconds: Optional[float] = None,
     ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """
         Analyze failure using the configured AI provider with a
@@ -1303,7 +1304,7 @@ class HybridFailureAnalyzer:
             reasoning stream instead of final content, None otherwise.
         """
         use_model = model or self.model
-        use_timeout = timeout_seconds or self.timeout_seconds
+        use_timeout = timeout_seconds if timeout_seconds is not None else self.timeout_seconds
         try:
             if not use_model or not self.endpoint:
                 logger.error(

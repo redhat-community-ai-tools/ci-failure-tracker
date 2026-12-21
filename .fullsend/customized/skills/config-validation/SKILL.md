@@ -48,6 +48,25 @@ database:
 
 For OpenShift: use `/data/dashboard.db` (persistent volume mount point).
 
+### AI Section
+
+```yaml
+ai:
+  provider: "enmaas"              # Must be "enmaas" (only supported provider)
+  endpoint: "https://..."         # Must be an https URL on the gateway host
+  model: "rits/Amazon-FMR/Ergo"  # EnMaaS model slug for primary analysis
+  api_key_env: "AI_API_KEY"       # Environment variable holding the API key
+  timeout_seconds: 300            # Read timeout per AI call (10–1800)
+  fallback_models:                # Models tried in order when primary fails
+    - "rits/zai-org/glm-5-3"
+    - "rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4"
+```
+
+**Fallback rules:** `fallback_models` must be a list of valid EnMaaS model
+slugs. Empty list or absent key disables fallback (backwards-compatible
+default). Each fallback attempt uses a doubled timeout capped at the
+remaining worker budget.
+
 ### Web Section
 
 ```yaml
