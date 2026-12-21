@@ -20,7 +20,7 @@ process.
                 v                                       v
 +-------------------------------+       +-------------------------------+
 |   CI Dashboard Tracker        |       |   GitHub Issues               |
-|   (Flask / SQLite / GLM-5.3)  |       |   (ci-failure-tracker repo)   |
+|   (Flask / SQLite / Ergo)     |       |   (ci-failure-tracker repo)   |
 |                               |       |                               |
 |   Collectors --> DB --> UI    |       |   bug_report                  |
 |                    |          |       |   feature_request             |
@@ -244,7 +244,7 @@ Iteration capped at 2 rounds. `/fs-fix-stop` disables.
 
 ## Self-Healing Loop
 
-The dashboard detects CI failures and has AI analysis (GLM-5.3 / enMaas).
+The dashboard detects CI failures and has AI analysis (Ergo / enMaas).
 This creates a feedback loop where detected failures become agent-managed
 issues.
 
@@ -478,7 +478,7 @@ upstream-sync.yml (GitHub Action)               |
 
 ### enMaas (AI Inference)
 
-- enMaas API key for AI inference (GLM-5.3 for dashboard analysis,
+- enMaas API key for AI inference (Ergo for dashboard analysis,
   Claude Opus for fullsend agents)
 - The `FULLSEND_OPENAI_API_KEY` repo secret (listed under GitHub above)
   is forwarded by the shim workflow; the platform maps it to `ENMAAS_KEY`

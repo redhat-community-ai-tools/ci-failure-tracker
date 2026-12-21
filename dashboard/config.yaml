@@ -337,9 +337,19 @@ schedule:
 ai:
   provider: "enmaas"
   endpoint: "https://api.enmaas.devshift.net/v1/chat/completions"
-  model: "rits/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+  model: "rits/Amazon-FMR/Ergo"
   api_key_env: "ENMAAS_KEY"
-  # Read timeout for one completion. Thinking models (DeepSeek, GLM) can
-  # take minutes on a large failure log; keep this below the server's
-  # gunicorn --timeout (600) so the analysis returns instead of a 502.
+  # Read timeout for one completion. Thinking models can take minutes on
+  # a large failure log; keep this below the server's gunicorn --timeout
+  # (600) so the analysis returns instead of a 502. Fallback timeouts
+  # are capped at the remaining worker budget to prevent 502s.
   timeout_seconds: 300
+  # Models tried in order when the primary model fails (e.g. removed
+  # from the gateway, rate-limited, or returning errors). Each fallback
+  # attempt uses up to 2x timeout_seconds, capped at the remaining
+  # worker budget. Remove a model from this list if it is retired from
+  # the EnMaaS gateway.
+  fallback_models:
+    - "rits/zai-org/glm-5-3"
+    - "rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4"
+    - "rits/thinkingmachines/Inkling-2-Small"

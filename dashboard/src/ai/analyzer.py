@@ -14,6 +14,7 @@ import re
 import requests
 import json
 import logging
+import time
 import yaml
 from typing import Dict, Any, Optional, List, Tuple
 from urllib.parse import urlparse
@@ -27,16 +28,33 @@ LOW_CONFIDENCE_THRESHOLD = 60
 # deliberately not configurable: the endpoint allow-list below is the only
 # host this deployment may send its credential to.
 AI_DEFAULT_ENDPOINT = 'https://api.enmaas.devshift.net/v1/chat/completions'
-AI_DEFAULT_MODEL = 'rits/deepseek-ai/DeepSeek-V4.1-Flash-1017'
+AI_DEFAULT_MODEL = 'rits/Amazon-FMR/Ergo'
 # Environment variable consulted for the API key. Overridable through
 # ai.api_key_env in config.yaml; the key value itself belongs in a Secret.
 AI_DEFAULT_API_KEY_ENV = 'ENMAAS_KEY'
 AI_DEFAULT_PROVIDER = 'enmaas'
-# Read timeout for one AI completion. Thinking models (GLM, DeepSeek) can
+# Read timeout for one AI completion. Thinking models (GLM, Ergo) can
 # take minutes on a large failure log; 120s killed legitimate analyses.
 AI_DEFAULT_TIMEOUT_SECONDS = 300
 AI_MIN_TIMEOUT_SECONDS = 10
 AI_MAX_TIMEOUT_SECONDS = 1800
+
+# Fallback models tried in order when the primary model fails.
+# Backwards-compatible default is empty (no fallback); deployments
+# configure actual models via ai.fallback_models in config.yaml.
+AI_DEFAULT_FALLBACK_MODELS: List[str] = []
+
+# Multiplier applied to timeout_seconds when retrying with a fallback
+# model, so that a slower model still has time to finish.  The actual
+# timeout used is the *minimum* of this multiplied value and the
+# remaining worker budget (see AI_WORKER_TIMEOUT_BUDGET).
+AI_FALLBACK_TIMEOUT_MULTIPLIER = 2
+
+# Overall wall-clock budget for one analyze_failure call.  This must
+# stay below the gunicorn --timeout (600 s in the shipped Deployment)
+# so the analysis returns a proper error instead of a worker-killed 502.
+# A 10 s safety margin is subtracted before each fallback attempt.
+AI_WORKER_TIMEOUT_BUDGET = 580
 
 # Providers the analyzer will talk to. enmaas is the only supported API;
 # anything else is rejected at load time rather than silently attempted.
@@ -81,10 +99,11 @@ def _validate_endpoint(endpoint: str) -> str:
     return AI_DEFAULT_ENDPOINT
 
 
-def _load_ai_settings(config_path: str = 'config.yaml') -> Dict[str, str]:
+def _load_ai_settings(config_path: str = 'config.yaml') -> Dict[str, Any]:
     """
-    Load the AI endpoint, model, API-key variable name, and timeout
-    from config.yaml ('ai' section). enMaas is the only supported API.
+    Load the AI endpoint, model, API-key variable name, timeout, and
+    fallback models from config.yaml ('ai' section). enMaas is the only
+    supported API.
 
     Falls back to the built-in defaults above when the file is missing,
     unreadable, or not a mapping, when the section is absent or not a
@@ -97,6 +116,7 @@ def _load_ai_settings(config_path: str = 'config.yaml') -> Dict[str, str]:
         'model': AI_DEFAULT_MODEL,
         'api_key_env': AI_DEFAULT_API_KEY_ENV,
         'timeout_seconds': AI_DEFAULT_TIMEOUT_SECONDS,
+        'fallback_models': list(AI_DEFAULT_FALLBACK_MODELS),
     }
     try:
         with open(config_path, 'r') as f:
@@ -139,6 +159,11 @@ def _load_ai_settings(config_path: str = 'config.yaml') -> Dict[str, str]:
                     f"{AI_MIN_TIMEOUT_SECONDS}-{AI_MAX_TIMEOUT_SECONDS}; "
                     f"using {AI_DEFAULT_TIMEOUT_SECONDS}."
                 )
+        fallback = ai.get('fallback_models')
+        if isinstance(fallback, list):
+            valid = [m.strip() for m in fallback
+                     if isinstance(m, str) and m.strip()]
+            settings['fallback_models'] = valid
     except OSError as e:
         logger.debug(f"Could not read AI config from {config_path}: {e}")
     except yaml.YAMLError as e:
@@ -1002,6 +1027,7 @@ class HybridFailureAnalyzer:
         self.endpoint = ai_settings['endpoint']
         self.model = ai_settings['model']
         self.timeout_seconds = ai_settings['timeout_seconds']
+        self.fallback_models = ai_settings['fallback_models']
         # Set when the last completion attempt timed out, so the failure
         # result can name the timeout instead of the credentials.
         self.timeout_error = False
@@ -1069,6 +1095,9 @@ class HybridFailureAnalyzer:
         Returns:
             Analysis dictionary with root_cause, component, confidence, etc.
         """
+        # Reset per-call state so a stale flag from a prior call on the
+        # same analyzer instance does not misreport a timeout.
+        self.timeout_error = False
 
         if force_ai:
             logger.info(f"Bypassing pre-classifiers for {test_name} (force_ai), sending directly to GLM")
@@ -1144,6 +1173,8 @@ class HybridFailureAnalyzer:
 
         # Step 2: Use GLM AI for analysis
         logger.info(f"Analyzing {test_name} with GLM AI")
+        used_model = self.model
+        analysis_start = time.monotonic()
         api_result, fallback_reason = self._try_api_analysis(
             test_name, error_message, log_url, platform, version,
             pass_rate=pass_rate,
@@ -1151,8 +1182,58 @@ class HybridFailureAnalyzer:
             pass_rate_context=pass_rate_context,
         )
 
+        # Step 2b: If primary model failed, try fallback models.
+        # Each fallback timeout is capped at the remaining worker
+        # budget so the total analysis stays within the gunicorn
+        # worker timeout (see issue #326).
+        last_timeout = self.timeout_seconds
+        if not api_result and self.fallback_models:
+            for fallback_model in self.fallback_models:
+                elapsed = time.monotonic() - analysis_start
+                remaining = AI_WORKER_TIMEOUT_BUDGET - elapsed
+                if remaining < AI_MIN_TIMEOUT_SECONDS:
+                    logger.warning(
+                        f"Worker budget exhausted after {elapsed:.0f}s; "
+                        f"skipping remaining fallback models"
+                    )
+                    break
+                fallback_timeout = min(
+                    self.timeout_seconds * AI_FALLBACK_TIMEOUT_MULTIPLIER,
+                    AI_MAX_TIMEOUT_SECONDS,
+                    remaining,
+                )
+                last_timeout = fallback_timeout
+                logger.info(
+                    f"Primary model failed, trying fallback: "
+                    f"{fallback_model} (timeout: {fallback_timeout:.0f}s, "
+                    f"remaining budget: {remaining:.0f}s)"
+                )
+                self.timeout_error = False
+                api_result, fallback_reason = self._try_api_analysis(
+                    test_name, error_message, log_url, platform,
+                    version,
+                    pass_rate=pass_rate,
+                    test_repo_changes=test_repo_changes,
+                    pass_rate_context=pass_rate_context,
+                    model=fallback_model,
+                    timeout_seconds=fallback_timeout,
+                )
+                if api_result:
+                    used_model = fallback_model
+                    fallback_note = (
+                        f'Analysis produced by fallback model '
+                        f'{fallback_model} (primary model failed).'
+                    )
+                    if fallback_reason:
+                        fallback_reason = (
+                            f'{fallback_note} {fallback_reason}'
+                        )
+                    else:
+                        fallback_reason = fallback_note
+                    break
+
         if api_result:
-            logger.info(f"Used enMaas {self.model} for {test_name}")
+            logger.info(f"Used enMaas {used_model} for {test_name}")
             api_result['cost'] = 0.0  # actual API cost not tracked
             api_result['analysis_mode'] = 'glm-ai'
             # Post-process: derive is_product_bug and flag low confidence
@@ -1175,7 +1256,7 @@ class HybridFailureAnalyzer:
             return {
                 'error': 'AI analysis timed out',
                 'root_cause': (
-                    f'AI analysis timed out after {self.timeout_seconds}s. '
+                    f'AI analysis timed out after {last_timeout}s. '
                     'The model was still generating: raise '
                     'ai.timeout_seconds in the ConfigMap and retry.'),
                 'component': 'glm-ai',
@@ -1209,6 +1290,8 @@ class HybridFailureAnalyzer:
         pass_rate: Optional[float] = None,
         test_repo_changes: Optional[Dict[str, Any]] = None,
         pass_rate_context: Optional[Dict[str, Any]] = None,
+        model: Optional[str] = None,
+        timeout_seconds: Optional[float] = None,
     ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """
         Analyze failure using the configured AI provider with a
@@ -1220,8 +1303,10 @@ class HybridFailureAnalyzer:
             explains when the analysis was derived from the partial
             reasoning stream instead of final content, None otherwise.
         """
+        use_model = model if model is not None else self.model
+        use_timeout = timeout_seconds if timeout_seconds is not None else self.timeout_seconds
         try:
-            if not self.model or not self.endpoint:
+            if not use_model or not self.endpoint:
                 logger.error(
                     "AI is not fully configured (ai.model / ai.endpoint)"
                 )
@@ -1277,14 +1362,14 @@ class HybridFailureAnalyzer:
                     'Content-Type': 'application/json',
                 },
                 json={
-                    'model': self.model,
+                    'model': use_model,
                     'max_tokens': 8192,
                     'messages': [{
                         'role': 'user',
                         'content': prompt
                     }]
                 },
-                timeout=(AI_MIN_TIMEOUT_SECONDS, self.timeout_seconds),
+                timeout=(AI_MIN_TIMEOUT_SECONDS, use_timeout),
                 # Do not forward the Authorization header on redirects
                 allow_redirects=False,
             )
@@ -1320,7 +1405,7 @@ class HybridFailureAnalyzer:
             logger.error(
                 "AI analysis timed out after %ss (ai.timeout_seconds); "
                 "raise it if the model needs longer",
-                self.timeout_seconds,
+                use_timeout,
             )
             self.timeout_error = True
             return None, None

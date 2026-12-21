@@ -7,7 +7,6 @@ confidence thresholds, is_product_bug derivation, and response parsing.
 import json
 import os
 import yaml
-import pytest
 
 from src.ai import analyzer as analyzer_module
 from src.ai.analyzer import (
@@ -20,6 +19,10 @@ from src.ai.analyzer import (
     _derive_is_product_bug,
     LOW_CONFIDENCE_THRESHOLD,
     HybridFailureAnalyzer,
+    AI_DEFAULT_FALLBACK_MODELS,
+    AI_FALLBACK_TIMEOUT_MULTIPLIER,
+    AI_MAX_TIMEOUT_SECONDS,
+    AI_WORKER_TIMEOUT_BUDGET,
 )
 
 
@@ -1311,6 +1314,7 @@ class TestGlmApiCall:
             'model': analyzer_module.AI_DEFAULT_MODEL,
             'api_key_env': analyzer_module.AI_DEFAULT_API_KEY_ENV,
             'timeout_seconds': analyzer_module.AI_DEFAULT_TIMEOUT_SECONDS,
+            'fallback_models': list(analyzer_module.AI_DEFAULT_FALLBACK_MODELS),
         }
 
     def test_partial_ai_section_preserves_defaults(self, tmp_path):
@@ -1355,6 +1359,7 @@ class TestGlmApiCall:
             'model': analyzer_module.AI_DEFAULT_MODEL,
             'api_key_env': analyzer_module.AI_DEFAULT_API_KEY_ENV,
             'timeout_seconds': analyzer_module.AI_DEFAULT_TIMEOUT_SECONDS,
+            'fallback_models': list(analyzer_module.AI_DEFAULT_FALLBACK_MODELS),
         }
 
     def test_scalar_ai_section_falls_back_to_defaults(self, tmp_path):
@@ -1368,6 +1373,7 @@ class TestGlmApiCall:
             'model': analyzer_module.AI_DEFAULT_MODEL,
             'api_key_env': analyzer_module.AI_DEFAULT_API_KEY_ENV,
             'timeout_seconds': analyzer_module.AI_DEFAULT_TIMEOUT_SECONDS,
+            'fallback_models': list(analyzer_module.AI_DEFAULT_FALLBACK_MODELS),
         }
 
     def test_non_https_endpoint_rejected(self, tmp_path):
@@ -1412,6 +1418,7 @@ class TestGlmApiCall:
             'model': analyzer_module.AI_DEFAULT_MODEL,
             'api_key_env': analyzer_module.AI_DEFAULT_API_KEY_ENV,
             'timeout_seconds': analyzer_module.AI_DEFAULT_TIMEOUT_SECONDS,
+            'fallback_models': list(analyzer_module.AI_DEFAULT_FALLBACK_MODELS),
         }
 
     def test_empty_string_ai_values_fall_back_to_defaults(self, tmp_path):
@@ -1425,6 +1432,7 @@ class TestGlmApiCall:
             'model': analyzer_module.AI_DEFAULT_MODEL,
             'api_key_env': analyzer_module.AI_DEFAULT_API_KEY_ENV,
             'timeout_seconds': analyzer_module.AI_DEFAULT_TIMEOUT_SECONDS,
+            'fallback_models': list(analyzer_module.AI_DEFAULT_FALLBACK_MODELS),
         }
 
 
@@ -1443,10 +1451,10 @@ class TestModelConfiguration:
         configured = self._shipped_config()['ai']['model']
         assert analyzer_module.AI_DEFAULT_MODEL == configured
 
-    def test_shipped_config_uses_deepseek(self):
-        """Regression: the gateway key was moved to a DeepSeek model."""
+    def test_shipped_config_uses_ergo(self):
+        """Regression: DeepSeek was removed; Ergo is the new default."""
         assert self._shipped_config()['ai']['model'] == \
-            'rits/deepseek-ai/DeepSeek-V4.1-Flash-1017'
+            'rits/Amazon-FMR/Ergo'
 
     def test_analyzer_sends_configured_model(self, monkeypatch):
         monkeypatch.setenv('ENMAAS_KEY', 'test-key')
@@ -1468,7 +1476,8 @@ class TestModelConfiguration:
                                             'endpoint': analyzer_module.AI_DEFAULT_ENDPOINT,
                                             'model': analyzer_module.AI_DEFAULT_MODEL,
                                             'api_key_env': 'MY_CUSTOM_KEY',
-                                            'timeout_seconds': analyzer_module.AI_DEFAULT_TIMEOUT_SECONDS})
+                                            'timeout_seconds': analyzer_module.AI_DEFAULT_TIMEOUT_SECONDS,
+                                            'fallback_models': []})
         analyzer = HybridFailureAnalyzer()
         assert analyzer.api_key_env == 'MY_CUSTOM_KEY'
         assert analyzer.api_key == 'custom-key'
@@ -1483,7 +1492,8 @@ class TestModelConfiguration:
                                             'endpoint': analyzer_module.AI_DEFAULT_ENDPOINT,
                                             'model': analyzer_module.AI_DEFAULT_MODEL,
                                             'api_key_env': 'OTHER_KEY',
-                                            'timeout_seconds': analyzer_module.AI_DEFAULT_TIMEOUT_SECONDS})
+                                            'timeout_seconds': analyzer_module.AI_DEFAULT_TIMEOUT_SECONDS,
+                                            'fallback_models': []})
         analyzer = HybridFailureAnalyzer()
         assert analyzer.api_key is None
 
@@ -1663,3 +1673,408 @@ class TestAiTimeout:
         # Negative: a timeout must not be blamed on the API key
         assert 'ENMAAS_KEY' not in result['root_cause']
         assert 'quota' not in result['root_cause']
+
+
+class TestModelFallback:
+    """Tests for model fallback rotation (issue #326)."""
+
+    def test_model_fallback_on_failure(self, monkeypatch):
+        """Primary model fails -> analyzer tries next model in list."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+        call_count = {'n': 0}
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            call_count['n'] += 1
+            if call_count['n'] == 1:
+                # Primary model fails
+                raise analyzer_module.requests.exceptions.HTTPError(
+                    '404 Model Not Found'
+                )
+            # Fallback model succeeds
+            return _glm_fake_response(
+                {'content': _sample_glm_response_text()}
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = ['rits/zai-org/glm-5-3']
+
+        result = analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        assert result['analysis_mode'] == 'glm-ai'
+        assert call_count['n'] == 2
+        assert result['needs_human_review'] is True
+        assert 'fallback model' in result['review_reason']
+
+    def test_fallback_timeout_doubled(self, monkeypatch):
+        """Fallback attempts use min(2x, remaining worker budget)."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+        captured_timeouts = []
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            captured_timeouts.append(timeout)
+            if len(captured_timeouts) == 1:
+                raise analyzer_module.requests.exceptions.HTTPError(
+                    '404 Model Not Found'
+                )
+            return _glm_fake_response(
+                {'content': _sample_glm_response_text()}
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = ['rits/zai-org/glm-5-3']
+
+        analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        assert len(captured_timeouts) == 2
+        # Primary uses normal timeout
+        _, primary_read = captured_timeouts[0]
+        assert primary_read == analyzer.timeout_seconds
+        # Fallback uses doubled timeout capped at remaining budget
+        _, fallback_read = captured_timeouts[1]
+        doubled = min(
+            analyzer.timeout_seconds * AI_FALLBACK_TIMEOUT_MULTIPLIER,
+            AI_MAX_TIMEOUT_SECONDS,
+        )
+        # Must not exceed the doubled value
+        assert fallback_read <= doubled
+        # Must not exceed the worker budget
+        assert fallback_read <= AI_WORKER_TIMEOUT_BUDGET
+
+    def test_fallback_timeout_capped_at_budget(self, monkeypatch):
+        """Fallback timeout is capped at remaining worker budget."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+        captured_timeouts = []
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            captured_timeouts.append(timeout)
+            if len(captured_timeouts) == 1:
+                raise analyzer_module.requests.exceptions.HTTPError(
+                    '404 Model Not Found'
+                )
+            return _glm_fake_response(
+                {'content': _sample_glm_response_text()}
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        # Set timeout_seconds high enough that 2x would exceed budget
+        analyzer.timeout_seconds = 1000
+        analyzer.fallback_models = ['rits/zai-org/glm-5-3']
+
+        analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        assert len(captured_timeouts) == 2
+        _, fallback_read = captured_timeouts[1]
+        # 1000 * 2 = 2000, but must be capped at the worker budget
+        assert fallback_read <= AI_WORKER_TIMEOUT_BUDGET
+        # Also must not exceed the absolute max
+        assert fallback_read <= AI_MAX_TIMEOUT_SECONDS
+
+    def test_all_models_fail(self, monkeypatch):
+        """All models fail -> standard error result returned."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            raise analyzer_module.requests.exceptions.HTTPError(
+                '404 Model Not Found'
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = [
+            'rits/zai-org/glm-5-3',
+            'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4',
+        ]
+
+        result = analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        assert result['analysis_mode'] == 'failed'
+        assert result['needs_human_review'] is True
+
+    def test_all_models_timeout(self, monkeypatch):
+        """All models time out -> error reports timeout."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            raise analyzer_module.requests.exceptions.Timeout(
+                'read timed out'
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = [
+            'rits/zai-org/glm-5-3',
+            'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4',
+        ]
+
+        result = analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        assert result['analysis_mode'] == 'failed'
+        assert result['needs_human_review'] is True
+        # The error must report a timeout value
+        assert 'timed out after' in result['root_cause']
+
+    def test_single_model_backwards_compat(self, monkeypatch):
+        """Only ai.model set (no fallback list) -> works as before."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            return _glm_fake_response(
+                {'content': _sample_glm_response_text()}
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = []
+
+        result = analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        assert result['analysis_mode'] == 'glm-ai'
+        # No fallback note when primary succeeds
+        assert result.get('review_reason') is None or \
+            'fallback' not in result.get('review_reason', '')
+
+    def test_fallback_models_loaded_from_config(self, tmp_path):
+        """fallback_models list loaded from config.yaml."""
+        path = tmp_path / 'config.yaml'
+        path.write_text(
+            'ai:\n'
+            '  fallback_models:\n'
+            '    - "rits/zai-org/glm-5-3"\n'
+            '    - "rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4"\n'
+        )
+        settings = analyzer_module._load_ai_settings(str(path))
+        assert settings['fallback_models'] == [
+            'rits/zai-org/glm-5-3',
+            'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4',
+        ]
+
+    def test_fallback_models_empty_strings_filtered(self, tmp_path):
+        """Empty strings in fallback_models are filtered out."""
+        path = tmp_path / 'config.yaml'
+        path.write_text(
+            'ai:\n'
+            '  fallback_models:\n'
+            '    - "rits/zai-org/glm-5-3"\n'
+            '    - ""\n'
+            '    - "   "\n'
+        )
+        settings = analyzer_module._load_ai_settings(str(path))
+        assert settings['fallback_models'] == ['rits/zai-org/glm-5-3']
+
+    def test_fallback_models_non_list_ignored(self, tmp_path):
+        """Non-list fallback_models uses default (empty)."""
+        path = tmp_path / 'config.yaml'
+        path.write_text('ai:\n  fallback_models: "not-a-list"\n')
+        settings = analyzer_module._load_ai_settings(str(path))
+        assert settings['fallback_models'] == \
+            list(AI_DEFAULT_FALLBACK_MODELS)
+
+    def test_shipped_config_has_fallback_models(self):
+        """config.yaml must include fallback_models (rule 11)."""
+        with open('config.yaml') as handle:
+            config = yaml.safe_load(handle)
+        fallback = config['ai']['fallback_models']
+        assert isinstance(fallback, list)
+        assert len(fallback) > 0
+
+    def test_fallback_skips_to_next_on_timeout(self, monkeypatch):
+        """Timeout on first fallback -> tries second fallback."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+        call_models = []
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            call_models.append(json['model'])
+            if len(call_models) <= 2:
+                # Primary and first fallback both fail
+                raise analyzer_module.requests.exceptions.Timeout(
+                    'slow model'
+                )
+            # Second fallback succeeds
+            return _glm_fake_response(
+                {'content': _sample_glm_response_text()}
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = [
+            'rits/zai-org/glm-5-3',
+            'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4',
+        ]
+
+        result = analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        assert result['analysis_mode'] == 'glm-ai'
+        assert len(call_models) == 3
+        assert call_models[0] == analyzer.model  # primary
+        assert call_models[1] == 'rits/zai-org/glm-5-3'
+        assert call_models[2] == 'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4'
+        assert 'fallback model' in result['review_reason']
+        assert 'Muse-Spark-Open' in result['review_reason']
+
+    def test_no_fallback_when_primary_succeeds(self, monkeypatch):
+        """Primary model succeeds -> no fallback attempted."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+        call_count = {'n': 0}
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            call_count['n'] += 1
+            return _glm_fake_response(
+                {'content': _sample_glm_response_text()}
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = ['rits/zai-org/glm-5-3']
+
+        result = analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        assert call_count['n'] == 1
+        assert result['analysis_mode'] == 'glm-ai'
+
+    def test_fallback_skipped_when_budget_exhausted(self, monkeypatch):
+        """Fallback models are skipped when worker budget is used up."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+        call_count = {'n': 0}
+
+        # Simulate a primary attempt that takes nearly all the budget
+        real_monotonic = analyzer_module.time.monotonic
+        fake_start = [None]
+
+        def fake_monotonic():
+            t = real_monotonic()
+            if fake_start[0] is None:
+                fake_start[0] = t
+                return t
+            # After the first call, pretend budget-5 seconds elapsed
+            return fake_start[0] + AI_WORKER_TIMEOUT_BUDGET - 5
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            call_count['n'] += 1
+            raise analyzer_module.requests.exceptions.HTTPError(
+                '404 Model Not Found'
+            )
+
+        monkeypatch.setattr(analyzer_module.time, 'monotonic',
+                            fake_monotonic)
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = [
+            'rits/zai-org/glm-5-3',
+            'rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4',
+        ]
+
+        result = analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        # Only primary attempt — remaining budget too low for fallbacks
+        assert call_count['n'] == 1
+        assert result['analysis_mode'] == 'failed'
+
+    def test_timeout_error_reset_between_calls(self, monkeypatch):
+        """timeout_error flag is reset at the start of each call."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+        call_count = {'n': 0}
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            call_count['n'] += 1
+            if call_count['n'] == 1:
+                # First call times out
+                raise analyzer_module.requests.exceptions.Timeout(
+                    'read timed out'
+                )
+            # Second call succeeds
+            return _glm_fake_response(
+                {'content': _sample_glm_response_text()}
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        analyzer.fallback_models = []
+
+        # First call — should timeout
+        result1 = analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+        assert result1['analysis_mode'] == 'failed'
+        assert 'timed out' in result1['root_cause']
+
+        # Second call — should succeed, not inherit the timeout flag
+        result2 = analyzer.analyze_failure(
+            test_name='OCP-22222',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+        assert result2['analysis_mode'] == 'glm-ai'
+        assert 'timed out' not in result2.get('root_cause', '')

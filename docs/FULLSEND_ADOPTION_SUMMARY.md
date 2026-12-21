@@ -34,7 +34,7 @@ process -- including filing upstream Jira bugs.
 
 - **Backend:** Python 3.10, Flask 3.1.3, Gunicorn, SQLite (WAL mode)
 - **Frontend:** Vanilla JavaScript, single HTML template
-- **AI:** GLM-5.3 via enMaas gateway (OpenAI-compatible API)
+- **AI:** Ergo via enMaas gateway (OpenAI-compatible API)
 - **Data Sources:** Pluggable collectors (ReportPortal, gcsweb, Prow GCS, Prow MCP)
 - **Integrations:** Jira (issues.redhat.com), OpenPyXL exports
 - **Deployment:** Docker, OpenShift (BuildConfig + Deployment + PVC)
@@ -66,7 +66,7 @@ existing development workflow.
 | Self-healing scope | Full (dashboard + collector + upstream bugs) | Maximize value: agents fix their own bugs AND file product bugs to Jira |
 | Progress tracking | GitHub Issues in fullsend repo | Centralized tracking with `ci-dashboard` label |
 | Installation mode | Per-repo (ADR-0033) | Single repo, no org-wide rollout needed |
-| Agent model | Claude Opus via enMaas gateway (agents; dashboard uses GLM-5.3) | Matches fullsend defaults |
+| Agent model | Claude Opus via enMaas gateway (agents; dashboard uses Ergo) | Matches fullsend defaults |
 | Auto-merge | Disabled | Human approval required for all agent PRs |
 
 ---
