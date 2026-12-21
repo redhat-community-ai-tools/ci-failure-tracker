@@ -1176,6 +1176,18 @@ class HybridFailureAnalyzer:
                 self.timeout_seconds * AI_FALLBACK_TIMEOUT_MULTIPLIER,
                 AI_MAX_TIMEOUT_SECONDS,
             )
+            max_total = (
+                self.timeout_seconds
+                + fallback_timeout * len(self.fallback_models)
+            )
+            if max_total > AI_MAX_TIMEOUT_SECONDS:
+                logger.warning(
+                    f"Fallback rotation may take up to {max_total}s "
+                    f"(primary {self.timeout_seconds}s + "
+                    f"{len(self.fallback_models)} fallbacks × "
+                    f"{fallback_timeout}s); ensure gunicorn/route "
+                    f"timeouts allow it"
+                )
             last_timeout = fallback_timeout
             for fallback_model in self.fallback_models:
                 logger.info(

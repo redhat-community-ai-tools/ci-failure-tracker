@@ -6,7 +6,7 @@ This document previously described deploying a local Claude-based
 
 That architecture was removed. The AI failure analyzer now calls the
 internal enMaas OpenAI-compatible gateway directly (model
-`rits/zai-org/glm-5-3`), configured through the `ENMAAS_KEY`
+`rits/ibm-granite/ergo`), configured through the `ENMAAS_KEY`
 environment variable.
 
 **See [dashboard/docs/GLM_AI_SETUP.md](../../docs/GLM_AI_SETUP.md)

@@ -1752,6 +1752,42 @@ class TestModelFallback:
         )
         assert fallback_read == expected
 
+    def test_fallback_timeout_capped_at_max(self, monkeypatch):
+        """Fallback timeout is capped at AI_MAX_TIMEOUT_SECONDS (1800)."""
+        monkeypatch.setenv('ENMAAS_KEY', 'test-key')
+        captured_timeouts = []
+
+        def fake_post(url, headers=None, json=None, timeout=None,
+                      allow_redirects=None):
+            captured_timeouts.append(timeout)
+            if len(captured_timeouts) == 1:
+                raise analyzer_module.requests.exceptions.HTTPError(
+                    '404 Model Not Found'
+                )
+            return _glm_fake_response(
+                {'content': _sample_glm_response_text()}
+            )
+
+        monkeypatch.setattr(analyzer_module.requests, 'post', fake_post)
+        analyzer = HybridFailureAnalyzer()
+        # Set timeout_seconds high enough that 2x would exceed the max
+        analyzer.timeout_seconds = 1000
+        analyzer.fallback_models = ['rits/THUDM/glm-5.3']
+
+        analyzer.analyze_failure(
+            test_name='OCP-11111',
+            error_message='pod CrashLoopBackOff',
+            log_url='',
+            platform='aws',
+            version='4.22',
+        )
+
+        assert len(captured_timeouts) == 2
+        _, fallback_read = captured_timeouts[1]
+        # 1000 * 2 = 2000, but must be capped at 1800
+        assert fallback_read == AI_MAX_TIMEOUT_SECONDS
+        assert fallback_read == 1800
+
     def test_all_models_fail(self, monkeypatch):
         """All models fail -> standard error result returned."""
         monkeypatch.setenv('ENMAAS_KEY', 'test-key')
@@ -1880,8 +1916,8 @@ class TestModelFallback:
 
     def test_shipped_config_has_fallback_models(self):
         """config.yaml must include fallback_models (rule 11)."""
-        with open('config.yaml') as f:
-            config = yaml.safe_load(f)
+        with open('config.yaml') as handle:
+            config = yaml.safe_load(handle)
         fallback = config['ai']['fallback_models']
         assert isinstance(fallback, list)
         assert len(fallback) > 0
