@@ -359,8 +359,8 @@ def _extract_test_function(
     """Extract the Go test function containing *test_id* from *source*.
 
     Looks for a ``func ...`` block that contains the test ID. If the
-    function body exceeds *max_chars*, the source is centered around the
-    first occurrence of the test ID and truncated symmetrically.
+    function body exceeds *max_chars*, it is truncated from the start of
+    the function so the function header is preserved.
     """
     # Find the function containing the test ID.
     lines = source.split('\n')
@@ -1783,8 +1783,11 @@ class HybridFailureAnalyzer:
                     "regression — weigh this when classifying."
                 )
 
-            # Build prompt with chain-of-thought reasoning
-            prompt = self._build_analysis_prompt(
+            # Build prompt with chain-of-thought reasoning.
+            # Instructions go in the system message; test data
+            # (including untrusted external content) goes in the user
+            # message for structural isolation.
+            system_prompt, user_data = self._build_analysis_prompt(
                 test_name, error_message, logs_excerpt,
                 platform, version, history_context,
                 repo_context=repo_context,
@@ -1802,10 +1805,10 @@ class HybridFailureAnalyzer:
                 json={
                     'model': use_model,
                     'max_tokens': 8192,
-                    'messages': [{
-                        'role': 'user',
-                        'content': prompt
-                    }]
+                    'messages': [
+                        {'role': 'system', 'content': system_prompt},
+                        {'role': 'user', 'content': user_data},
+                    ]
                 },
                 timeout=(AI_MIN_TIMEOUT_SECONDS, use_timeout),
                 # Do not forward the Authorization header on redirects
@@ -1863,24 +1866,17 @@ class HybridFailureAnalyzer:
         repo_context: str = '',
         source_context: str = '',
         component_context: str = '',
-    ) -> str:
-        """Build the structured analysis prompt for GLM AI."""
-        return f"""Analyze this Windows Containers OpenShift CI test failure step by step.
+    ) -> tuple:
+        """Build the structured analysis prompt for GLM AI.
 
-## Test Context
-- **Test:** {test_name}
-- **Platform:** {platform}
-- **Version:** {version}{history_context}{repo_context}{source_context}{component_context}
-
-## Error Message
-```
-{error_message}
-```
-
-## Build Logs (last 3000 chars)
-```
-{logs_excerpt}
-```
+        Returns a (system_message, user_message) tuple.  The system
+        message contains classification instructions; the user message
+        contains test data and any untrusted external context (source
+        code, commit messages).  This structural isolation prevents
+        untrusted content from being interpreted as instructions.
+        """
+        system_message = """\
+Analyze this Windows Containers OpenShift CI test failure step by step.
 
 ## Instructions
 
@@ -2002,7 +1998,7 @@ Do NOT classify as product_bug solely because:
 ## Required Output
 
 Return ONLY a JSON object (no markdown fencing, no extra text):
-{{
+{
   "root_cause": "1-2 sentence description of what caused the failure",
   "component": "affected component (e.g., windows-machine-config-operator, kubelet, test-infrastructure)",
   "confidence": <0-100 integer>,
@@ -2013,14 +2009,31 @@ Return ONLY a JSON object (no markdown fencing, no extra text):
   "suggested_action": "Specific, actionable next step. NEVER use generic phrases like 'investigate why X happens', 'check logs', 'investigate the issue'. Instead: name the bug owner, the Jira ticket, or the specific code path.",
   "issue_title": "<Type>: <brief description>",
   "issue_description": "Detailed description for a tracking issue"
-}}
+}
 
 Set confidence to reflect how certain you are about the classification:
 - 90-100: Clear-cut, strong evidence for exactly one category
 - 70-89: Likely correct, but some ambiguity
 - 50-69: Uncertain, multiple categories could apply
-- Below 50: Guessing, insufficient evidence
-"""
+- Below 50: Guessing, insufficient evidence"""
+
+        user_message = f"""\
+## Test Context
+- **Test:** {test_name}
+- **Platform:** {platform}
+- **Version:** {version}{history_context}{repo_context}{source_context}{component_context}
+
+## Error Message
+```
+{error_message}
+```
+
+## Build Logs (last 3000 chars)
+```
+{logs_excerpt}
+```"""
+
+        return system_message, user_message
 
     @staticmethod
     def _parse_analysis_response(

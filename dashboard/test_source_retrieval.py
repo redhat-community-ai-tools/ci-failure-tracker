@@ -369,6 +369,32 @@ class TestFetchTestSource:
         assert result is None
 
     @patch('src.ai.analyzer.requests.get')
+    def test_rejects_non_github_url(self, mock_get):
+        """SSRF guard: file URLs not on api.github.com are rejected."""
+        search_resp = MagicMock()
+        search_resp.status_code = 200
+        search_resp.json.return_value = {
+            'total_count': 1,
+            'items': [{
+                'path': 'test.go',
+                'url': 'https://evil.example.com/repos/o/r/contents/test.go',
+            }],
+        }
+        mock_get.return_value = search_resp
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path = _write_config(tmpdir)
+            result = _fetch_test_source(
+                'OCP-42204 test', github_token='tok',
+                config_path=config_path,
+            )
+
+        assert result is None
+        # Only the code-search request should have been made;
+        # the malicious file URL must NOT be fetched.
+        assert mock_get.call_count == 1
+
+    @patch('src.ai.analyzer.requests.get')
     def test_truncation(self, mock_get):
         """Source content is truncated to max_source_chars via function extraction."""
         # Build a large Go source that contains the test ID inside a

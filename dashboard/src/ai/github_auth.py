@@ -60,7 +60,7 @@ def _build_jwt(app_id: str, private_key_pem: str) -> Optional[str]:
     try:
         return pyjwt.encode(payload, private_key_pem, algorithm='RS256')
     except Exception as e:
-        logger.warning("Failed to sign GitHub App JWT: %s", e)
+        logger.warning(f"Failed to sign GitHub App JWT: {e}")
         return None
 
 
@@ -91,14 +91,14 @@ def _mint_installation_token(
         resp = requests.post(url, headers=headers, timeout=timeout)
         if resp.status_code != 201:
             logger.warning(
-                "GitHub App token mint returned %d: %s",
-                resp.status_code, resp.text[:200],
+                f"GitHub App token mint returned {resp.status_code}: "
+                f"{resp.text[:200]}"
             )
             return None
         data = resp.json()
         return data.get('token')
     except Exception as e:
-        logger.debug("GitHub App token mint failed: %s", e)
+        logger.debug(f"GitHub App token mint failed: {e}")
         return None
 
 
