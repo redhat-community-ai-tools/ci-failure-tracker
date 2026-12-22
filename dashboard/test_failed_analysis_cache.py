@@ -4,9 +4,9 @@ Validates that:
 - Failed analyses (analysis_mode='failed') are excluded from cache
   serving in get_ai_analysis (issue #255, defect 1)
 - Successful analyses ('glm-ai', 'anthropic-api', 'vertex-ai') are
-  still returned (negative test per AGENTS.md rule 8)
+  still returned (negative test per AGENTS.md rule 9)
 - Failed rows are still persisted and counted by get_analysis_stats
-  (regression test per AGENTS.md rule 11)
+  (regression test per AGENTS.md rule 12)
 - The error-message resolver honors the request days parameter
   instead of hardcoding 7 (issue #255, defect 2)
 """

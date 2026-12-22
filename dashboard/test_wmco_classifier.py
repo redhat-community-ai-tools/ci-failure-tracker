@@ -10,7 +10,7 @@ OCP-37362 produces two distinct failures that used to share one label:
   before the pod started. That is a test-side race.
 
 These tests pin both directions, plus the negative cases that must still
-reach the AI (AGENTS rule 8).
+reach the AI (AGENTS rule 9).
 """
 
 import os

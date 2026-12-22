@@ -285,7 +285,7 @@ class TestReportProblemRedirect:
 class TestReportProblemAuthGating:
     """Tests that the Report a Problem button is gated by GitHub OAuth.
 
-    Tests verify structural correctness per AGENTS.md rule 13: function
+    Tests verify structural correctness per AGENTS.md rule 14: function
     invocation at page load, conditional branching on auth state, guard
     ordering before form display, and visible user feedback on the
     unauthenticated path.

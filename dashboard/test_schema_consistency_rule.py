@@ -1,6 +1,6 @@
 """Verify AGENTS.md includes database schema consistency rule.
 
-This test ensures AGENTS.md rule 24 contains the required keywords so
+This test ensures AGENTS.md rule 25 contains the required keywords so
 that agents modifying database schemas check all schema definition sites
 in _create_tables() for consistency.
 """

@@ -11,7 +11,7 @@ Validates that:
 5. The escapeHtml function correctly converts HTML metacharacters and
    does not corrupt normal CI data (no double-escaping).
 
-Per AGENTS.md rule 15, these tests verify structural correctness of
+Per AGENTS.md rule 16, these tests verify structural correctness of
 escaping in the rendered JavaScript rather than checking for simple
 string presence.
 """

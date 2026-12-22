@@ -1,6 +1,6 @@
 """Tests for version-filtered job selection.
 
-Covers AGENTS.md rule 8: every matching rule needs negative cases that
+Covers AGENTS.md rule 9: every matching rule needs negative cases that
 prove adjacent-but-wrong job names are not selected.
 """
 
@@ -131,7 +131,7 @@ class TestVersionFilterBranchMap:
 
 class TestVersionFilterAgainstShippedConfig:
     """The filter must return a usable job list for a version that only
-    has public FBC coverage, using the real config.yaml (rule 11: assert
+    has public FBC coverage, using the real config.yaml (rule 12: assert
     against the configured value, not a copy)."""
 
     def test_422_selects_public_fbc_jobs(self, collector, gcsweb_config):
