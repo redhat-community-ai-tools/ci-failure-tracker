@@ -95,4 +95,4 @@ web:
 - Wildcard patterns (`*`, `?`) in `collector.gcsweb.job_names` — the
   private bucket returns 502 when listing `/gcs/<bucket>/logs/`, which
   wildcard resolution requires; use exact Prow job names instead
-  (see issue #277, AGENTS.md rule 25)
+  (see issue #277, AGENTS.md "No wildcards in gcsweb job names" rule)

@@ -1,6 +1,7 @@
-"""Verify AGENTS.md rule #24 references both SAML_AUTHENTICATION.md and POC README.
+"""Verify AGENTS.md "OpenShift manifest reference" rule references both
+SAML_AUTHENTICATION.md and POC README.
 
-Rule 24 must guide agents to check both the oauth-proxy sidecar docs
+The rule must guide agents to check both the oauth-proxy sidecar docs
 and the POC README when modifying deployment manifests, so that
 deployment-level changes are documented in the same commit.
 """
@@ -12,32 +13,40 @@ import re
 AGENTS_MD_PATH = os.path.join(os.path.dirname(__file__), '..', 'AGENTS.md')
 
 
+def _extract_rule():
+    """Extract the "OpenShift manifest reference" rule from AGENTS.md.
+
+    The rule is located by title, not by number: rule numbers shift when
+    other rules are added ahead of it.
+    """
+    with open(AGENTS_MD_PATH) as f:
+        content = f.read()
+    match = re.search(
+        r'^\d+\.\s+\*\*OpenShift manifest reference\.\*\*(.+?)(?=^\d+\.\s|\Z)',
+        content,
+        re.MULTILINE | re.DOTALL,
+    )
+    assert match is not None, (
+        'AGENTS.md rule "OpenShift manifest reference" not found')
+    return match.group(0)
+
+
 class TestAgentsMdPocReadmeRule:
-    """Verify AGENTS.md rule 24 covers POC README sync requirements."""
+    """Verify AGENTS.md OpenShift manifest reference rule covers POC README."""
 
-    def _get_rule_24_text(self):
-        """Extract the text of rule 24 from AGENTS.md."""
-        with open(AGENTS_MD_PATH) as f:
-            content = f.read()
-        match = re.search(
-            r'24\.\s+\*\*.*?\*\*.*?(?=\n\d+\.|\Z)', content, re.DOTALL
-        )
-        assert match, 'Rule 24 not found in AGENTS.md'
-        return match.group(0)
-
-    def test_rule_24_mentions_saml_authentication(self):
-        """Rule 24 must reference docs/SAML_AUTHENTICATION.md."""
-        rule_text = self._get_rule_24_text()
+    def test_mentions_saml_authentication(self):
+        """Rule must reference docs/SAML_AUTHENTICATION.md."""
+        rule_text = _extract_rule()
         assert 'SAML_AUTHENTICATION.md' in rule_text
 
-    def test_rule_24_mentions_poc_readme(self):
-        """Rule 24 must reference the POC README for deployment-level changes."""
-        rule_text = self._get_rule_24_text()
+    def test_mentions_poc_readme(self):
+        """Rule must reference the POC README for deployment-level changes."""
+        rule_text = _extract_rule()
         assert 'dashboard/openshift/poc/README.md' in rule_text
 
-    def test_rule_24_mentions_deployment_level_config(self):
-        """Rule 24 must mention deployment-level configuration examples."""
-        rule_text = self._get_rule_24_text()
+    def test_mentions_deployment_level_config(self):
+        """Rule must mention deployment-level configuration examples."""
+        rule_text = _extract_rule()
         # Normalize whitespace so phrases split across lines are matched.
         normalized = ' '.join(rule_text.lower().split())
         assert 'strategy' in normalized
