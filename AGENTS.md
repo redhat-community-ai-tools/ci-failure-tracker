@@ -244,3 +244,14 @@ Most agent work targets the dashboard.
     `_resolve_patterns()` without any HTTP request. When adding new
     jobs, append the exact Prow job name. The `TestNoWildcardsInGcswebJobNames`
     test enforces this constraint.
+
+29. **Vendor-neutral documentation.** Do not use internal infrastructure
+    paths (e.g., `rits/...` model routing paths), vendor-specific branding
+    (e.g., "GLM AI"), or gateway implementation names (e.g., "enMaas") in
+    user-facing documentation, UI strings, or test docstrings. Use
+    vendor-neutral, user-friendly names (e.g., "Amazon Ergo" instead of
+    `rits/Amazon-FMR/Ergo`; "AI analysis" instead of "GLM AI analysis").
+    Config values like `ai.model` are internal routing identifiers, not
+    display names. When documenting model-specific behavior, derive the
+    user-facing name from the model's public product name, not from the
+    config path.
