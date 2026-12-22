@@ -19,6 +19,11 @@ _EXPLICIT_OCP_ID = re.compile(r'OCP-(\d{5})\b')
 # OTE metadata convention: Author:<owner>-<metadata>-<priority>-<ID>-<desc>
 _PRIORITY_OCP_ID = re.compile(r'-(?:Critical|High|Medium|Low)-(\d{5})-')
 
+# Chunk size for batch classification queries. Keeps parameter count
+# under SQLite's SQLITE_MAX_VARIABLE_NUMBER (999 on older builds).
+# 400 pairs × 2 params = 800, safely below the limit.
+_CLASSIFICATION_CHUNK_SIZE = 400
+
 
 def _normalized_test_identity(test_name: str) -> Optional[str]:
     """Return the OCP-XXXXX identity of a testcase name, or None.
@@ -1043,7 +1048,10 @@ class DashboardDatabase:
         Prefers manual_classification from test_results; falls back to
         failure_type from ai_analyses.
 
-        Uses batch queries (at most 2) regardless of input size.
+        Uses batch queries with chunking to stay under SQLite
+        parameter limits. Each chunk produces up to 2 queries (one
+        for manual classifications, one for AI fallback), so total
+        query count scales with input size.
 
         Args:
             test_names_versions: List of (test_name, version) tuples
@@ -1060,10 +1068,7 @@ class DashboardDatabase:
             for test_name, version in test_names_versions
         }
 
-        # Chunk size chosen to stay well under SQLite's
-        # SQLITE_MAX_VARIABLE_NUMBER (999 on older builds).
-        # 400 pairs = 800 params, safely below the limit.
-        chunk_size = 400
+        chunk_size = _CLASSIFICATION_CHUNK_SIZE
 
         manual_found = set()
 
