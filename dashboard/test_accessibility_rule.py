@@ -1,8 +1,9 @@
 """Verify AGENTS.md includes accessibility requirements for interactive UI.
 
-This test ensures AGENTS.md rule 23 contains the required accessibility
-keywords so that agents producing interactive UI components in
-dashboard.html include proper ARIA attributes and keyboard handlers.
+This test ensures the AGENTS.md "Accessible interactive UI components"
+rule contains the required accessibility keywords so that agents
+producing interactive UI components in dashboard.html include proper
+ARIA attributes and keyboard handlers.
 """
 
 import os

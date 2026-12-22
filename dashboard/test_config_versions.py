@@ -89,7 +89,7 @@ class TestOteTestNameConfig:
 
 class TestNoWildcardsInGcswebJobNames:
     """Config-driven test: gcsweb job_names must not contain wildcards
-    (AGENTS.md rule 25).
+    (AGENTS.md "No wildcards in gcsweb job names" rule).
 
     Wildcard resolution requires listing /gcs/<bucket>/logs/ which
     returns 502 on the private bucket, blocking all collection
