@@ -104,7 +104,7 @@ def db():
 
     yield database
 
-    database.conn.close()
+    database.close()
     os.close(db_fd)
     os.unlink(db_path)
 
