@@ -1159,10 +1159,11 @@ def create_app(db_path: str, config: dict = None, config_file: str = 'config.yam
             # known_issues list per entry
             for data in latest_per_ocp:
                 ov = data['operator_version']
-                data['releasable'] = all(
-                    p['failed_runs'] == 0
-                    for p in data['platforms'].values()
+                failed_platforms = sum(
+                    1 for p in data['platforms'].values()
+                    if p['failed_runs'] > 0
                 )
+                data['releasable'] = failed_platforms <= 1
                 data['pass_rate'] = round(
                     data['passed_runs'] / data['total_runs'] * 100, 1
                 ) if data['total_runs'] else 0.0
