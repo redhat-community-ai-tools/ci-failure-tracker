@@ -165,9 +165,10 @@ class TestPromptHasNoUnconditionalRateRules:
             analyzer_module.HybridFailureAnalyzer)
         analyzer.timeout_seconds = 300
         history = analyzer_module._build_history_context(pass_rate, context)
-        return analyzer._build_analysis_prompt(
+        system_msg, user_msg = analyzer._build_analysis_prompt(
             'OCP-37362', 'err', 'logs', 'aws', '4.22',
             history_context=history)
+        return system_msg + '\n' + user_msg
 
     def test_static_never_transient_rule_is_gone(self):
         prompt = self._prompt(None, None)

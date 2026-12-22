@@ -1177,7 +1177,8 @@ class TestGlmApiCall:
         assert captured['allow_redirects'] is False
         assert captured['json']['model'] == analyzer.model
         assert captured['json']['max_tokens'] == 8192
-        assert captured['json']['messages'][0]['role'] == 'user'
+        assert captured['json']['messages'][0]['role'] == 'system'
+        assert captured['json']['messages'][1]['role'] == 'user'
         assert result['failure_type'] == 'product_bug'
         assert result['classification'] == 'product_bug'
 
