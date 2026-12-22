@@ -629,17 +629,227 @@ class TestBuildHealthReleasability:
 
         database.close()
 
-    def test_not_releasable_when_platform_fails(self, client_with_failure):
-        """releasable is False when any platform has failures."""
+    def test_releasable_when_single_platform_fails(self, client_with_failure):
+        """releasable is True when only one platform has failures
+        (platform-specific issue, not a cross-platform build problem)."""
         resp = client_with_failure.get('/api/build-health?version=4.22&days=7')
         data = resp.get_json()
-        assert data['operator_versions'][0]['releasable'] is False
+        assert data['operator_versions'][0]['releasable'] is True
 
     def test_pass_rate_reflects_failures(self, client_with_failure):
         """Pass rate is less than 100 when failures exist."""
         resp = client_with_failure.get('/api/build-health?version=4.22&days=7')
         data = resp.get_json()
         assert data['operator_versions'][0]['pass_rate'] == 50.0
+
+
+class TestBuildHealthCrossPlatformReleasability:
+    """Tests for cross-platform releasability logic.
+
+    Releasable means failures exist on at most 1 platform (platform-specific).
+    Failures on 2+ platforms indicate a cross-platform build issue.
+    """
+
+    @pytest.fixture
+    def client_cross_platform_failure(self, tmp_path):
+        """Create client with failures on multiple platforms."""
+        from datetime import datetime
+
+        db_path = str(tmp_path / 'test.db')
+        database = DashboardDatabase(db_path)
+
+        runs = [
+            JobRun(
+                job_name='job-aws', build_id='1',
+                status=TestStatus.FAILED, timestamp=datetime.now(),
+                duration_seconds=100, version='4.22', platform='aws',
+                total_tests=10, passed_tests=7, failed_tests=3,
+                skipped_tests=0, operator_version='10.0.0-abc1234',
+            ),
+            JobRun(
+                job_name='job-gcp', build_id='2',
+                status=TestStatus.PASSED, timestamp=datetime.now(),
+                duration_seconds=100, version='4.22', platform='gcp',
+                total_tests=10, passed_tests=10, failed_tests=0,
+                skipped_tests=0, operator_version='10.0.0-abc1234',
+            ),
+            JobRun(
+                job_name='job-vsphere', build_id='3',
+                status=TestStatus.FAILED, timestamp=datetime.now(),
+                duration_seconds=100, version='4.22', platform='vsphere',
+                total_tests=10, passed_tests=8, failed_tests=2,
+                skipped_tests=0, operator_version='10.0.0-abc1234',
+            ),
+        ]
+        database.insert_job_runs(runs)
+
+        test_results = [
+            TestResult(
+                test_name='OCP-99901', test_description='AWS failure',
+                status=TestStatus.FAILED, timestamp=datetime.now(),
+                duration_seconds=10, error_message='test error',
+                job_name='job-aws', build_id='1',
+                version='4.22', platform='aws',
+            ),
+            TestResult(
+                test_name='OCP-99902', test_description='vSphere failure',
+                status=TestStatus.FAILED, timestamp=datetime.now(),
+                duration_seconds=10, error_message='test error',
+                job_name='job-vsphere', build_id='3',
+                version='4.22', platform='vsphere',
+            ),
+        ]
+        database.insert_test_results(test_results)
+
+        config_path = str(tmp_path / 'config.yaml')
+        with open(config_path, 'w') as f:
+            f.write(
+                'tracking:\n'
+                '  versions: ["4.22"]\n'
+                '  platforms: ["aws","gcp","vsphere"]\n'
+                '  blocklist: []\n'
+            )
+
+        app = create_app(db_path, config_file=config_path)
+        app.config['TESTING'] = True
+        with app.test_client() as client:
+            yield client
+
+        database.close()
+
+    @pytest.fixture
+    def client_single_platform_failure(self, tmp_path):
+        """Create client with failures on exactly one platform out of three."""
+        from datetime import datetime
+
+        db_path = str(tmp_path / 'test.db')
+        database = DashboardDatabase(db_path)
+
+        runs = [
+            JobRun(
+                job_name='job-aws', build_id='1',
+                status=TestStatus.PASSED, timestamp=datetime.now(),
+                duration_seconds=100, version='4.21', platform='aws',
+                total_tests=10, passed_tests=10, failed_tests=0,
+                skipped_tests=0, operator_version='10.21.2-def5678',
+            ),
+            JobRun(
+                job_name='job-azure', build_id='2',
+                status=TestStatus.PASSED, timestamp=datetime.now(),
+                duration_seconds=100, version='4.21', platform='azure',
+                total_tests=10, passed_tests=10, failed_tests=0,
+                skipped_tests=0, operator_version='10.21.2-def5678',
+            ),
+            JobRun(
+                job_name='job-gcp', build_id='3',
+                status=TestStatus.PASSED, timestamp=datetime.now(),
+                duration_seconds=100, version='4.21', platform='gcp',
+                total_tests=10, passed_tests=10, failed_tests=0,
+                skipped_tests=0, operator_version='10.21.2-def5678',
+            ),
+            JobRun(
+                job_name='job-vsphere', build_id='4',
+                status=TestStatus.FAILED, timestamp=datetime.now(),
+                duration_seconds=100, version='4.21', platform='vsphere',
+                total_tests=10, passed_tests=9, failed_tests=1,
+                skipped_tests=0, operator_version='10.21.2-def5678',
+            ),
+        ]
+        database.insert_job_runs(runs)
+
+        test_results = [
+            TestResult(
+                test_name='OCP-99903', test_description='vSphere failure',
+                status=TestStatus.FAILED, timestamp=datetime.now(),
+                duration_seconds=10, error_message='test error',
+                job_name='job-vsphere', build_id='4',
+                version='4.21', platform='vsphere',
+            ),
+        ]
+        database.insert_test_results(test_results)
+
+        config_path = str(tmp_path / 'config.yaml')
+        with open(config_path, 'w') as f:
+            f.write(
+                'tracking:\n'
+                '  versions: ["4.21"]\n'
+                '  platforms: ["aws","azure","gcp","vsphere"]\n'
+                '  blocklist: []\n'
+            )
+
+        app = create_app(db_path, config_file=config_path)
+        app.config['TESTING'] = True
+        with app.test_client() as client:
+            yield client
+
+        database.close()
+
+    def test_not_releasable_cross_platform_failure(
+            self, client_cross_platform_failure):
+        """releasable is False when 2+ platforms have failures."""
+        resp = client_cross_platform_failure.get(
+            '/api/build-health?version=4.22&days=7')
+        data = resp.get_json()
+        assert data['operator_versions'][0]['releasable'] is False
+
+    def test_releasable_single_platform_failure(
+            self, client_single_platform_failure):
+        """releasable is True when only 1 platform has failures
+        (matches issue #183 example: vSphere-only failures)."""
+        resp = client_single_platform_failure.get(
+            '/api/build-health?version=4.21&days=7')
+        data = resp.get_json()
+        assert data['operator_versions'][0]['releasable'] is True
+
+    def test_all_platforms_pass_releasable(self, tmp_path):
+        """releasable is True when all platforms have zero failures."""
+        from datetime import datetime
+
+        db_path = str(tmp_path / 'test.db')
+        database = DashboardDatabase(db_path)
+
+        runs = [
+            JobRun(
+                job_name='job-aws', build_id='1',
+                status=TestStatus.PASSED, timestamp=datetime.now(),
+                duration_seconds=100, version='4.22', platform='aws',
+                total_tests=10, passed_tests=10, failed_tests=0,
+                skipped_tests=0, operator_version='10.0.0-abc1234',
+            ),
+            JobRun(
+                job_name='job-gcp', build_id='2',
+                status=TestStatus.PASSED, timestamp=datetime.now(),
+                duration_seconds=100, version='4.22', platform='gcp',
+                total_tests=10, passed_tests=10, failed_tests=0,
+                skipped_tests=0, operator_version='10.0.0-abc1234',
+            ),
+            JobRun(
+                job_name='job-azure', build_id='3',
+                status=TestStatus.PASSED, timestamp=datetime.now(),
+                duration_seconds=100, version='4.22', platform='azure',
+                total_tests=10, passed_tests=10, failed_tests=0,
+                skipped_tests=0, operator_version='10.0.0-abc1234',
+            ),
+        ]
+        database.insert_job_runs(runs)
+
+        config_path = str(tmp_path / 'config.yaml')
+        with open(config_path, 'w') as f:
+            f.write(
+                'tracking:\n'
+                '  versions: ["4.22"]\n'
+                '  platforms: ["aws","gcp","azure"]\n'
+                '  blocklist: []\n'
+            )
+
+        app = create_app(db_path, config_file=config_path)
+        app.config['TESTING'] = True
+        with app.test_client() as client:
+            resp = client.get('/api/build-health?version=4.22&days=7')
+            data = resp.get_json()
+            assert data['operator_versions'][0]['releasable'] is True
+
+        database.close()
 
 
 class TestBuildHealthSourceUrlPlainSemver:
@@ -1499,9 +1709,9 @@ class TestBuildHealthKnownIssuesAPI:
             resp = client.get('/api/build-health?version=4.21&days=7')
             data = resp.get_json()
             version_data = data['operator_versions'][0]
-            # Not releasable because OCP-99999 is a real failure
-            assert version_data['releasable'] is False
-            # But known_issues still shows the known issue
+            # Releasable: only 1 platform has failures (platform-specific)
+            assert version_data['releasable'] is True
+            # known_issues still shows the known issue
             assert 'known_issues' in version_data
             ki_ids = {ki['test_id'] for ki in version_data['known_issues']}
             assert 'OCP-65980' in ki_ids
