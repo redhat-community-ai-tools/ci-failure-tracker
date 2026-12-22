@@ -244,3 +244,11 @@ Most agent work targets the dashboard.
     `_resolve_patterns()` without any HTTP request. When adding new
     jobs, append the exact Prow job name. The `TestNoWildcardsInGcswebJobNames`
     test enforces this constraint.
+
+29. **Config example accuracy.** When modifying documentation that contains
+    config.yaml snippets or examples, do not change config key names as part
+    of text substitution tasks. Config keys (e.g., `job_names`,
+    `public_job_names`, `test_suite_filter`) are structural identifiers, not
+    display text. Only modify values, descriptions, and surrounding prose.
+    After editing documentation with config examples, verify that all config
+    key names match actual keys in `config.yaml`.
