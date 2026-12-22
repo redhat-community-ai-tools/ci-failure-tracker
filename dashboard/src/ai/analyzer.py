@@ -1174,6 +1174,7 @@ class HybridFailureAnalyzer:
         # Step 2: Use GLM AI for analysis
         logger.info(f"Analyzing {test_name} with GLM AI")
         used_model = self.model
+        attempted_model = self.model
         analysis_start = time.monotonic()
         api_result, fallback_reason = self._try_api_analysis(
             test_name, error_message, log_url, platform, version,
@@ -1209,6 +1210,7 @@ class HybridFailureAnalyzer:
                     f"remaining budget: {remaining:.0f}s)"
                 )
                 self.timeout_error = False
+                attempted_model = fallback_model
                 api_result, fallback_reason = self._try_api_analysis(
                     test_name, error_message, log_url, platform,
                     version,
@@ -1236,6 +1238,7 @@ class HybridFailureAnalyzer:
             logger.info(f"Used enMaas {used_model} for {test_name}")
             api_result['cost'] = 0.0  # actual API cost not tracked
             api_result['analysis_mode'] = 'glm-ai'
+            api_result['model_name'] = used_model
             # Post-process: derive is_product_bug and flag low confidence
             api_result = _derive_is_product_bug(api_result)
             api_result = _apply_confidence_review(api_result)
@@ -1262,6 +1265,7 @@ class HybridFailureAnalyzer:
                 'component': 'glm-ai',
                 'confidence': 0,
                 'analysis_mode': 'failed',
+                'model_name': attempted_model,
                 'cost': 0.0,
                 'needs_human_review': True,
                 'review_reason': (
@@ -1275,6 +1279,7 @@ class HybridFailureAnalyzer:
             'component': 'glm-ai',
             'confidence': 0,
             'analysis_mode': 'failed',
+            'model_name': attempted_model,
             'cost': 0.0,
             'needs_human_review': True,
             'review_reason': 'AI analysis failed. Manual investigation required.',
