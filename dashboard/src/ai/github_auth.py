@@ -20,6 +20,8 @@ import os
 import time
 from typing import Optional
 
+import requests
+
 logger = logging.getLogger(__name__)
 
 # Installation tokens last 60 minutes; refresh 5 minutes early.
@@ -76,8 +78,6 @@ def _mint_installation_token(
     encoded_jwt = _build_jwt(app_id, private_key_pem)
     if not encoded_jwt:
         return None
-
-    import requests
 
     url = (
         f'https://api.github.com/app/installations/'

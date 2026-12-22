@@ -25,10 +25,10 @@ from src.ai.analyzer import (
     _detect_component,
     _extract_test_function,
     _load_source_retrieval_settings,
-    SOURCE_DEFAULT_TEST_REPO,
-    SOURCE_DEFAULT_TEST_PATH,
-    SOURCE_DEFAULT_MAX_CHARS,
-    SOURCE_DEFAULT_REQUEST_TIMEOUT,
+    AI_DEFAULT_SOURCE_TEST_REPO,
+    AI_DEFAULT_SOURCE_TEST_PATH,
+    AI_DEFAULT_SOURCE_MAX_CHARS,
+    AI_DEFAULT_SOURCE_REQUEST_TIMEOUT,
 )
 from src.ai.github_auth import (
     get_github_token,
@@ -84,16 +84,16 @@ class TestNoOTPReferences:
     """Verify the retired OTP location is not referenced in defaults."""
 
     def test_default_test_repo_is_wmco(self):
-        assert SOURCE_DEFAULT_TEST_REPO == (
+        assert AI_DEFAULT_SOURCE_TEST_REPO == (
             'openshift/windows-machine-config-operator'
         )
 
     def test_default_test_path_is_ote(self):
-        assert SOURCE_DEFAULT_TEST_PATH == 'ote/test/e2e'
+        assert AI_DEFAULT_SOURCE_TEST_PATH == 'ote/test/e2e'
 
     def test_defaults_do_not_reference_otp(self):
-        assert 'openshift-tests-private' not in SOURCE_DEFAULT_TEST_REPO
-        assert 'openshift-tests-private' not in SOURCE_DEFAULT_TEST_PATH
+        assert 'openshift-tests-private' not in AI_DEFAULT_SOURCE_TEST_REPO
+        assert 'openshift-tests-private' not in AI_DEFAULT_SOURCE_TEST_PATH
 
     def test_check_test_repo_uses_config_defaults(self):
         """_check_test_repo_recent_changes reads from config, not OTP."""
@@ -129,10 +129,10 @@ class TestLoadSourceRetrievalSettings:
 
     def test_defaults_when_no_config(self):
         sr = _load_source_retrieval_settings('/nonexistent/config.yaml')
-        assert sr['test_repo'] == SOURCE_DEFAULT_TEST_REPO
-        assert sr['test_path'] == SOURCE_DEFAULT_TEST_PATH
-        assert sr['max_source_chars'] == SOURCE_DEFAULT_MAX_CHARS
-        assert sr['request_timeout'] == SOURCE_DEFAULT_REQUEST_TIMEOUT
+        assert sr['test_repo'] == AI_DEFAULT_SOURCE_TEST_REPO
+        assert sr['test_path'] == AI_DEFAULT_SOURCE_TEST_PATH
+        assert sr['max_source_chars'] == AI_DEFAULT_SOURCE_MAX_CHARS
+        assert sr['request_timeout'] == AI_DEFAULT_SOURCE_REQUEST_TIMEOUT
 
     def test_overrides_from_config(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -160,7 +160,7 @@ class TestLoadSourceRetrievalSettings:
                 'source_retrieval': {'max_source_chars': 10}
             })
             sr = _load_source_retrieval_settings(config_path)
-            assert sr['max_source_chars'] == SOURCE_DEFAULT_MAX_CHARS
+            assert sr['max_source_chars'] == AI_DEFAULT_SOURCE_MAX_CHARS
 
     def test_missing_source_retrieval_section(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -168,7 +168,7 @@ class TestLoadSourceRetrievalSettings:
                 'model': 'test-model',
             })
             sr = _load_source_retrieval_settings(config_path)
-            assert sr['test_repo'] == SOURCE_DEFAULT_TEST_REPO
+            assert sr['test_repo'] == AI_DEFAULT_SOURCE_TEST_REPO
 
 
 # ---------------------------------------------------------------------------
@@ -275,10 +275,8 @@ class TestBuildJWT:
     def test_returns_none_without_pyjwt(self):
         """When PyJWT is not installed, returns None gracefully."""
         with patch.dict('sys.modules', {'jwt': None}):
-            # Force ImportError by patching
-            _build_jwt('123', 'fake-key')
-            # This may or may not trigger the ImportError depending on
-            # how the import is structured; the function should handle it.
+            result = _build_jwt('123', 'fake-key')
+            assert result is None
 
     def test_returns_none_on_invalid_key(self):
         """Invalid PEM key produces None, not an exception."""
@@ -340,7 +338,7 @@ class TestFetchTestSource:
         assert result is not None
         assert result['test_id'] == 'OCP-42204'
         assert 'OCP-42204' in result['source']
-        assert result['repo'] == SOURCE_DEFAULT_TEST_REPO
+        assert result['repo'] == AI_DEFAULT_SOURCE_TEST_REPO
 
     @patch('src.ai.analyzer.requests.get')
     def test_fail_open_on_api_error(self, mock_get):
@@ -372,13 +370,24 @@ class TestFetchTestSource:
 
     @patch('src.ai.analyzer.requests.get')
     def test_truncation(self, mock_get):
-        """Source content is truncated to max_source_chars."""
-        large_source = "x" * 10000
+        """Source content is truncated to max_source_chars via function extraction."""
+        # Build a large Go source that contains the test ID inside a
+        # function so the function-extraction path is exercised.
+        large_body = "    // filler line\n" * 500
+        large_source = (
+            "func TestBigFunc() {\n"
+            f"    // OCP-12345 is validated here\n"
+            f"{large_body}"
+            "}\n"
+        )
         search_resp = MagicMock()
         search_resp.status_code = 200
         search_resp.json.return_value = {
             'total_count': 1,
-            'items': [{'path': 'test.go', 'url': 'http://x'}],
+            'items': [{
+                'path': 'test.go',
+                'url': 'https://api.github.com/repos/o/r/contents/test.go',
+            }],
         }
         content_resp = MagicMock()
         content_resp.status_code = 200
@@ -398,8 +407,9 @@ class TestFetchTestSource:
             )
 
         assert result is not None
-        # Source is truncated (500 + truncation marker)
+        # Source is truncated (500 chars + truncation marker)
         assert len(result['source']) <= 520
+        assert '... [truncated]' in result['source']
 
 
 # ---------------------------------------------------------------------------
@@ -456,11 +466,11 @@ class TestDetectComponent:
         assert _detect_component('') is None
 
     def test_no_false_positive_kubelet_substring(self):
-        """'kubelet' should not match 'kubeletconfig' as a word boundary."""
-        # Actually \bkubelet\b matches 'kubelet' in 'kubeletconfig'
-        # since 'c' is a word char, but 'kubelet' as a standalone matches.
-        # This test verifies the regex works for the common case.
+        """'kubelet' word-boundary regex must not match 'kubeletconfig'."""
+        # Positive case: standalone 'kubelet' matches.
         assert _detect_component('the kubelet crashed') == 'kubelet'
+        # Negative case: 'kubeletconfig' should NOT match.
+        assert _detect_component('kubeletconfig error') is None
 
 
 # ---------------------------------------------------------------------------
@@ -568,7 +578,9 @@ class TestCheckTestRepoRecentChanges:
         assert 'openshift-tests-private' not in call_url
         assert 'ote/test/e2e' in call_url or 'ote%2Ftest%2Fe2e' in call_url
 
+    @patch.dict(os.environ, {}, clear=True)
     def test_returns_none_without_token(self):
+        reset_cached_token()
         result = _check_test_repo_recent_changes('OCP-42204')
         assert result is None
 
