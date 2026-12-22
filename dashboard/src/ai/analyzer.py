@@ -411,6 +411,7 @@ def detect_infra_flake(error_message: str, log_url: str = None, log_text: str = 
                 'is_product_bug': False,
                 'pre_classified': True,
                 'pre_classifier': 'dns_flake_detector',
+                'model_name': 'pre-classifier',
                 'cost': 0.0,
                 'analysis_mode': 'pre-classifier',
             }
@@ -440,6 +441,7 @@ def detect_infra_flake(error_message: str, log_url: str = None, log_text: str = 
             'is_product_bug': False,
             'pre_classified': True,
             'pre_classifier': 'quota_detector',
+            'model_name': 'pre-classifier',
             'cost': 0.0,
             'analysis_mode': 'pre-classifier',
         }
@@ -515,6 +517,7 @@ def detect_timeout_flake(
         'is_product_bug': False,
         'pre_classified': True,
         'pre_classifier': 'timeout_flake_detector',
+        'model_name': 'pre-classifier',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
     }
@@ -623,6 +626,7 @@ def detect_wmco_golang_version_mismatch(
         ),
         'pre_classified': True,
         'pre_classifier': 'wmco_golang_mismatch_detector',
+        'model_name': 'pre-classifier',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
     }
@@ -686,6 +690,7 @@ def detect_wmco_not_ready(error_message: str) -> Optional[Dict[str, Any]]:
         'is_product_bug': False,
         'pre_classified': True,
         'pre_classifier': 'wmco_not_ready_detector',
+        'model_name': 'pre-classifier',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
     }
@@ -744,6 +749,7 @@ def detect_known_flaky_test(
         'is_product_bug': False,
         'pre_classified': True,
         'pre_classifier': 'known_flaky_test_detector',
+        'model_name': 'pre-classifier',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
     }
@@ -862,6 +868,7 @@ def detect_cross_platform_failure(
         'is_product_bug': False,
         'pre_classified': True,
         'pre_classifier': 'cross_platform_detector',
+        'model_name': 'pre-classifier',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
     }
@@ -1236,6 +1243,7 @@ class HybridFailureAnalyzer:
             logger.info(f"Used enMaas {used_model} for {test_name}")
             api_result['cost'] = 0.0  # actual API cost not tracked
             api_result['analysis_mode'] = 'glm-ai'
+            api_result['model_name'] = used_model
             # Post-process: derive is_product_bug and flag low confidence
             api_result = _derive_is_product_bug(api_result)
             api_result = _apply_confidence_review(api_result)
@@ -1262,6 +1270,7 @@ class HybridFailureAnalyzer:
                 'component': 'glm-ai',
                 'confidence': 0,
                 'analysis_mode': 'failed',
+                'model_name': used_model,
                 'cost': 0.0,
                 'needs_human_review': True,
                 'review_reason': (
@@ -1275,6 +1284,7 @@ class HybridFailureAnalyzer:
             'component': 'glm-ai',
             'confidence': 0,
             'analysis_mode': 'failed',
+            'model_name': used_model,
             'cost': 0.0,
             'needs_human_review': True,
             'review_reason': 'AI analysis failed. Manual investigation required.',

@@ -205,6 +205,7 @@ class DashboardDatabase:
                 error_message_hash TEXT,
                 needs_human_review INTEGER,
                 review_reason TEXT,
+                model_name TEXT,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(test_name, version, analysis_date)
             )
@@ -218,7 +219,8 @@ class DashboardDatabase:
             cursor.execute("PRAGMA table_info(ai_analyses)").fetchall()
         }
         for column, ddl_type in (('needs_human_review', 'INTEGER'),
-                                 ('review_reason', 'TEXT')):
+                                 ('review_reason', 'TEXT'),
+                                 ('model_name', 'TEXT')):
             if column not in existing:
                 cursor.execute(
                     f"ALTER TABLE ai_analyses ADD COLUMN {column} {ddl_type}"
@@ -302,6 +304,7 @@ class DashboardDatabase:
                         error_message_hash TEXT,
                         needs_human_review INTEGER,
                         review_reason TEXT,
+                        model_name TEXT,
                         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                         UNIQUE(test_name, version, analysis_date)
                     )
@@ -942,8 +945,8 @@ class DashboardDatabase:
                     platform_specific, affected_platforms, evidence,
                     suggested_action, issue_title, issue_description,
                     analysis_mode, cost, error_message_hash,
-                    needs_human_review, review_reason
-                ) VALUES (?, ?, NULL, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    needs_human_review, review_reason, model_name
+                ) VALUES (?, ?, NULL, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 test_name,
                 version,
@@ -962,6 +965,7 @@ class DashboardDatabase:
                 error_message_hash,
                 1 if analysis.get('needs_human_review') else 0,
                 analysis.get('review_reason'),
+                analysis.get('model_name'),
             ))
 
             self.conn.commit()

@@ -1638,6 +1638,7 @@
                         content.innerHTML = `
                             <div style="margin-bottom: 12px;">
                                 <span style="display: inline-block; background: ${classColor}; color: white; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 600; text-transform: uppercase;">AI Suggestion: ${className}</span>
+                                ${analysis.model_name ? `<span style="display: inline-block; background: #e5e7eb; color: #374151; padding: 4px 10px; border-radius: 12px; font-size: 11px; margin-left: 8px;" title="Model used for analysis">Model: ${escapeHtml(analysis.model_name)}</span>` : ''}
                             </div>
                             <div style="background: #f9fafb; padding: 15px; border-radius: 6px; margin-bottom: 12px;">
                                 <div style="font-weight: 600; color: #374151; margin-bottom: 8px;">Root Cause:</div>
@@ -1779,6 +1780,7 @@
                     content.innerHTML = `
                         <div style="margin-bottom: 12px;">
                             <span style="display: inline-block; background: ${liveClassColor}; color: white; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 600; text-transform: uppercase;">AI Suggestion: ${liveClassName}</span>
+                            ${data.model_name ? `<span style="display: inline-block; background: #e5e7eb; color: #374151; padding: 4px 10px; border-radius: 12px; font-size: 11px; margin-left: 8px;" title="Model used for analysis">Model: ${escapeHtml(data.model_name)}</span>` : ''}
                         </div>
                         <div style="background: #f9fafb; padding: 15px; border-radius: 6px; margin-bottom: 12px;">
                             <div style="font-weight: 600; color: #374151; margin-bottom: 8px;">Root Cause:</div>
