@@ -105,7 +105,9 @@ analysis_mode: "glm-ai"
 - Used for failures the pre-classifiers cannot classify, and also
   invoked unconditionally during explicit re-analysis (Re-analyze
   bypasses pre-classifiers)
-- Structured prompts with historical pass rate and test repo context
+- Structured prompts with historical pass rate, test repo context,
+  test source code retrieved from GitHub, and recent product component
+  commits for richer classification context
 - Low-confidence results (below 60) are flagged
   `needs_human_review: true`
 - When the primary model fails (removed from gateway, rate-limited, or
@@ -211,6 +213,23 @@ fetch('/api/analyze-failure', {
 })
 ```
 
+### Source retrieval not working
+
+The analyzer fetches test source code and product component commits
+from GitHub to enrich the AI prompt. If source retrieval is not
+providing context:
+
+1. Check that a GitHub token is available: set `GITHUB_TOKEN`, or
+   configure GitHub App credentials (`GITHUB_APP_ID`,
+   `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_INSTALLATION_ID`).
+2. Verify the token has read access to the configured test repo.
+3. Check pod logs for source retrieval debug messages:
+   ```bash
+   oc logs deployment/winc-dashboard-poc -c dashboard | grep -i "source retrieval\|test source"
+   ```
+4. Source retrieval fails open: if the GitHub API is unreachable or
+   the token is invalid, the analysis proceeds without source context.
+
 ### Threaded Gunicorn workers
 
 Re-analyze sends the failure to GLM synchronously.  The Dockerfile
@@ -237,4 +256,3 @@ Planned features:
 - Weekly automated analysis reports
 - Pattern detection across similar failures
 - Auto-filing Jira issues
-- GitHub code search integration for test source

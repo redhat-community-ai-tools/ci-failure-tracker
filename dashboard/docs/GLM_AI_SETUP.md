@@ -115,9 +115,20 @@ GLM requests do not block other dashboard traffic; see
 
 ## Environment Variables
 
-The following environment variable controls GLM access:
+The following environment variables control GLM access and source
+retrieval:
 
 - `ENMAAS_KEY` - Your enMaas API key
+- `GITHUB_TOKEN` - GitHub personal access token (legacy fallback for
+  source retrieval)
+- `GITHUB_APP_ID` - GitHub App numeric ID (for GitHub App auth)
+- `GITHUB_APP_PRIVATE_KEY` - PEM-encoded RSA private key for the
+  GitHub App
+- `GITHUB_APP_INSTALLATION_ID` - GitHub App installation numeric ID
+
+GitHub auth is resolved in order: user OAuth token (when a user is
+logged in), GitHub App installation token (from `GITHUB_APP_*` env
+vars), or the `GITHUB_TOKEN` env var.
 
 ## Configuration
 
@@ -141,6 +152,30 @@ must be an https URL on the enMaas gateway host
 built-in default endpoint is used, so a tampered ConfigMap cannot
 redirect the API key to an external server. The model name is not
 restricted.
+
+### Source Retrieval
+
+The `ai.source_retrieval` section configures test source code and
+product component commit retrieval from GitHub:
+
+```yaml
+ai:
+  source_retrieval:
+    test_repo: "openshift/windows-machine-config-operator"
+    test_path: "ote/test/e2e"
+    max_source_chars: 2000
+    request_timeout: 10
+    component_repos:
+      wmco: "openshift/windows-machine-config-operator"
+      windows-machine-config-operator: "openshift/windows-machine-config-operator"
+      csi-proxy: "kubernetes-csi/csi-proxy"
+      hybrid-overlay: "ovn-org/ovn-kubernetes"
+      kubelet: "kubernetes/kubernetes"
+```
+
+All keys have built-in defaults and are optional. The analyzer
+fetches test source and recent product commits from GitHub to give
+the AI model richer context when classifying failures.
 
 ## Migration Note
 

@@ -14,5 +14,9 @@ openpyxl>=3.1.0
 rich>=13.0.0
 click>=8.1.0
 
+# GitHub App authentication (JWT signing for installation tokens)
+PyJWT>=2.8.0
+cryptography>=41.0.0
+
 # Linting
 ruff>=0.6.0

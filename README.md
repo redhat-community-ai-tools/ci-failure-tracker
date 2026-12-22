@@ -113,7 +113,7 @@ For each failed launch:
 ```python
 Failure Pattern = {
     "test_name": "OCP-39451",
-    "test_file": "test/extended/winc/winc.go",
+    "test_file": "ote/test/e2e/wmco_test.go",
     "error_signature": hash(error_message),
     "versions_affected": ["4.20", "4.21", "4.22"],
     "platforms_affected": ["aws", "azure", "gcp"],
@@ -240,7 +240,7 @@ ticket_template: |
 
 ### Installation
 ```bash
-cd /Users/rrasouli/Documents/GitHub/openshift-tests-private/tools/ci-failure-tracker
+cd ci-failure-tracker
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
@@ -498,4 +498,4 @@ skip_tests:
 1. Test changes locally with `--dry-run`
 2. Add unit tests for new features
 3. Update this README with configuration changes
-4. Submit PR to openshift-tests-private repo
+4. Submit PR to this repo
