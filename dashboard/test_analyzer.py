@@ -1293,7 +1293,7 @@ class TestGlmApiCall:
         assert result['cost'] == 0.0
 
     def test_config_ai_settings_match_code_defaults(self):
-        """config.yaml 'ai' section must equal built-in defaults (rule 11)."""
+        """config.yaml 'ai' section must equal built-in defaults (rule 12)."""
         config_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), 'config.yaml'
         )
@@ -1304,7 +1304,7 @@ class TestGlmApiCall:
         assert ai['model'] == analyzer_module.AI_DEFAULT_MODEL
 
     def test_missing_config_file_falls_back_to_defaults(self, tmp_path):
-        """A missing config.yaml must yield built-in defaults (rule 9)."""
+        """A missing config.yaml must yield built-in defaults (rule 10)."""
         settings = analyzer_module._load_ai_settings(
             str(tmp_path / 'missing.yaml')
         )
@@ -1349,7 +1349,7 @@ class TestGlmApiCall:
         assert 'reasoning stream' in result['review_reason']
 
     def test_scalar_root_config_falls_back_to_defaults(self, tmp_path):
-        """A non-mapping YAML document must not crash the loader (rule 8)."""
+        """A non-mapping YAML document must not crash the loader (rule 9)."""
         path = tmp_path / 'config.yaml'
         path.write_text('just-a-scalar\n')
         settings = analyzer_module._load_ai_settings(str(path))
@@ -1363,7 +1363,7 @@ class TestGlmApiCall:
         }
 
     def test_scalar_ai_section_falls_back_to_defaults(self, tmp_path):
-        """A non-mapping 'ai' section must not crash the loader (rule 8)."""
+        """A non-mapping 'ai' section must not crash the loader (rule 9)."""
         path = tmp_path / 'config.yaml'
         path.write_text('ai: not-a-dict\n')
         settings = analyzer_module._load_ai_settings(str(path))
@@ -1437,7 +1437,7 @@ class TestGlmApiCall:
 
 
 class TestModelConfiguration:
-    """The model is config-driven (AGENTS rule 11): assert against
+    """The model is config-driven (AGENTS rule 12): assert against
     config.yaml rather than a hardcoded copy."""
 
     @staticmethod
@@ -1915,7 +1915,7 @@ class TestModelFallback:
             list(AI_DEFAULT_FALLBACK_MODELS)
 
     def test_shipped_config_has_fallback_models(self):
-        """config.yaml must include fallback_models (rule 11)."""
+        """config.yaml must include fallback_models (rule 12)."""
         with open('config.yaml') as handle:
             config = yaml.safe_load(handle)
         fallback = config['ai']['fallback_models']

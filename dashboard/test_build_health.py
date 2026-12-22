@@ -1119,7 +1119,7 @@ class TestExcludedKeywordsLoadedFromConfig:
 
 
 class TestKnownIssuesLoadedFromConfig:
-    """Config-driven test: assert known_issues from config.yaml (rule 11)."""
+    """Config-driven test: assert known_issues from config.yaml (rule 12)."""
 
     def test_known_issues_in_config(self):
         """Config file contains expected known_issues entries."""

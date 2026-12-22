@@ -6,7 +6,7 @@ instead of making redundant API calls (issue #22).
 
 These tests parse the rendered JavaScript and verify ordering of
 operations, conditional logic, and structural relationships rather
-than checking for string presence alone (AGENTS.md rule 13).
+than checking for string presence alone (AGENTS.md rule 17).
 """
 
 import os

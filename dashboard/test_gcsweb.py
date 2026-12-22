@@ -413,7 +413,7 @@ class TestRehearsePrefixStripping:
 
 
 class TestDeriveJobType:
-    """Tests for _derive_job_type -- includes negative cases (AGENTS.md rule 8)."""
+    """Tests for _derive_job_type -- includes negative cases (AGENTS.md rule 9)."""
 
     def test_periodic_job(self, collector):
         assert collector._derive_job_type(
@@ -444,7 +444,7 @@ class TestExtractMetadataNewPatterns:
     """Tests for _extract_metadata with rehearse, FBC postsubmit, and PR jobs.
 
     Includes negative test cases for similar-but-incorrect patterns
-    (AGENTS.md rule 8).
+    (AGENTS.md rule 9).
     """
 
     def test_rehearse_job_extracts_version(self, collector):
@@ -1734,7 +1734,7 @@ class TestExtractTestNameLeadingHyphen:
     '-Cluster-wide proxy acceptance test' displayed with a spurious
     leading hyphen in the dashboard.
 
-    Includes negative cases (AGENTS.md rule 8) to ensure intra-name
+    Includes negative cases (AGENTS.md rule 9) to ensure intra-name
     hyphens are preserved.
     """
 
@@ -2544,7 +2544,7 @@ class TestFbcPrefixBreadth:
     so that version-specific FBC branches (fbc-4.21-, fbc-5.0-) are
     auto-discovered alongside fbc-main- jobs.
 
-    Includes negative test cases per AGENTS.md rule 8.
+    Includes negative test cases per AGENTS.md rule 9.
     """
 
     FBC_PREFIX = (
@@ -2767,7 +2767,7 @@ class TestTokenExpiryWarning:
             self, collector_with_public_gcsweb, caplog):
         """Negative: 403 on a public path must NOT trigger
         _warn_token_expired. Public paths don't use tokens, so a 403
-        there has a different cause (AGENTS.md rule 8)."""
+        there has a different cause (AGENTS.md rule 9)."""
         c = collector_with_public_gcsweb
         mock_response = MagicMock()
         mock_response.status_code = 403
@@ -2885,7 +2885,7 @@ class TestDisconnectedJobPatterns:
     correctly matches disconnected and proxy variants, and that
     _extract_metadata returns the expected version and platform.
 
-    Includes negative test cases per AGENTS.md rule 8.
+    Includes negative test cases per AGENTS.md rule 9.
     """
 
     DISCONNECTED_JOB = (
@@ -3026,7 +3026,7 @@ class TestFbcDefaultVersionMatchesConfig:
     """Config-loading integration test for fbc_default_version.
 
     Ensures fbc_default_version in config.yaml matches expectations
-    and that GcswebCollector uses it correctly (AGENTS.md rule 11).
+    and that GcswebCollector uses it correctly (AGENTS.md rule 12).
     """
 
     @pytest.fixture
@@ -3038,7 +3038,7 @@ class TestFbcDefaultVersionMatchesConfig:
 
     def test_fbc_default_version_matches_config(self, config):
         """Ensure fbc_default_version in config.yaml matches
-        expectations (AGENTS.md rule #11)."""
+        expectations (AGENTS.md rule #12)."""
         fbc_default = config['collector']['gcsweb']['fbc_default_version']
         assert fbc_default == '5.1'
 
@@ -3378,7 +3378,7 @@ class TestResolvePatternsExactNames:
     request to /gcs/<bucket>/logs/ which returns 502 on the private
     bucket, blocking all collection. Exact names bypass this entirely.
 
-    Includes negative test cases per AGENTS.md rule 8.
+    Includes negative test cases per AGENTS.md rule 9.
     """
 
     def test_exact_names_skip_listing(self, collector):

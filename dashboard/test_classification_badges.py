@@ -8,7 +8,7 @@ Validates that:
 4. The updateTestRankings JS function renders classification badges
    using the classNames and classColors maps.
 5. Unknown classification values do NOT match a known badge (negative
-   test per AGENTS.md rule 8).
+   test per AGENTS.md rule 9).
 """
 
 import os
@@ -228,7 +228,7 @@ class TestClassificationBadgeRendering:
 
     def test_unknown_classification_uses_fallback_color(self, client):
         """Unknown classification values use a gray fallback color,
-        not a known classification color (negative test per AGENTS.md rule 8)."""
+        not a known classification color (negative test per AGENTS.md rule 9)."""
         response = client.get('/')
         func_body = _extract_update_test_rankings_body(response.data.decode('utf-8'))
         # Should have a fallback color for unknown types
@@ -246,7 +246,7 @@ class TestClassificationBadgeRendering:
 
     def test_unknown_classification_humanized(self, client):
         """Unknown classification values are humanized, not shown as raw snake_case
-        (negative test per AGENTS.md rule 8)."""
+        (negative test per AGENTS.md rule 9)."""
         response = client.get('/')
         func_body = _extract_update_test_rankings_body(response.data.decode('utf-8'))
         # Should replace underscores and capitalize for unknown types

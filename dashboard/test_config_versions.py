@@ -1,7 +1,7 @@
 """Config-driven tests for version tracking in config.yaml.
 
 Validates that tracked versions, job patterns, and job names in
-config.yaml include all expected version entries (AGENTS.md rule 11).
+config.yaml include all expected version entries (AGENTS.md rule 12).
 """
 
 import os
@@ -19,7 +19,7 @@ def config():
 
 
 class TestVersion51InConfig:
-    """Config-driven test: assert version 5.1 is tracked (rule 11)."""
+    """Config-driven test: assert version 5.1 is tracked (rule 12)."""
 
     def test_version_5_1_in_tracking_versions(self, config):
         """tracking.versions includes 5.1."""
@@ -36,7 +36,7 @@ class TestVersion51InConfig:
 
 
 class TestBranchVersionMap:
-    """Config-driven test: assert branch_version_map entries (rule 11)."""
+    """Config-driven test: assert branch_version_map entries (rule 12)."""
 
     def test_main_maps_to_5_1(self, config):
         """branch_version_map maps main to 5.1 (WMCO 11.1.0 = OCP 5.1)."""
@@ -45,7 +45,7 @@ class TestBranchVersionMap:
 
 
 class TestPostsubmitBucket:
-    """Config-driven test: postsubmit bucket must be public (rule 11)."""
+    """Config-driven test: postsubmit bucket must be public (rule 12)."""
 
     def test_postsubmit_bucket_is_public(self, config):
         """postsubmit_gcsweb.bucket must be the public bucket.
@@ -89,7 +89,7 @@ class TestOteTestNameConfig:
 
 class TestNoWildcardsInGcswebJobNames:
     """Config-driven test: gcsweb job_names must not contain wildcards
-    (AGENTS.md rule 25).
+    (AGENTS.md rule 29).
 
     Wildcard resolution requires listing /gcs/<bucket>/logs/ which
     returns 502 on the private bucket, blocking all collection
