@@ -296,6 +296,35 @@ class TestGetTestClassificationsDB:
         result = db.get_test_classifications([('OCP-00000', '4.21')])
         assert result['OCP-00000::4.21'] is None
 
+    def test_multi_chunk_accumulation(self, db):
+        """Verify get_test_classifications produces identical results
+        when chunk_size forces multiple iterations."""
+        pairs = [
+            ('OCP-12345', '4.21'),
+            ('OCP-67890', '4.21'),
+            ('OCP-11111', '4.21'),
+            ('OCP-99999', '4.21'),
+        ]
+
+        # Baseline: single chunk (default chunk_size=400)
+        baseline = db.get_test_classifications(pairs)
+
+        # Multi-chunk: patch chunk_size to 2 so 4 pairs require 2 chunks
+        with patch(
+            'storage.database._CLASSIFICATION_CHUNK_SIZE', 2
+        ):
+            multi_chunk = db.get_test_classifications(pairs)
+
+        # Results must be identical regardless of chunking
+        assert multi_chunk == baseline
+        # Verify all pairs are present
+        assert len(multi_chunk) == len(pairs)
+        # Verify expected classifications survived chunking
+        assert multi_chunk['OCP-12345::4.21'] == 'product_bug'
+        assert multi_chunk['OCP-67890::4.21'] == 'transient'
+        assert multi_chunk['OCP-11111::4.21'] is None
+        assert multi_chunk['OCP-99999::4.21'] == 'automation_bug'
+
     def test_batch_query_efficiency(self, db):
         """Verify get_test_classifications uses at most 2 queries."""
         pairs = [
