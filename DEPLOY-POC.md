@@ -164,11 +164,11 @@ POD=$(oc -n winc-dashboard-poc get pods -l app=winc-dashboard-poc \
 
 # Dry run first
 oc -n winc-dashboard-poc exec "$POD" -c dashboard -- \
-  python3 /app/scripts/backfill_from_deck.py --dry-run --days 3 --pattern '*winc*'
+  python3 /app/scripts/backfill_from_deck.py --dry-run --days 3 --pattern '*ote*'
 
 # Then write the rows
 oc -n winc-dashboard-poc exec "$POD" -c dashboard -- \
-  python3 /app/scripts/backfill_from_deck.py --days 3 --pattern '*winc*'
+  python3 /app/scripts/backfill_from_deck.py --days 3 --pattern '*ote*'
 ```
 
 Limits worth knowing:
@@ -176,7 +176,7 @@ Limits worth knowing:
 - It can only see ProwJobs still present in `prowjobs.js`. Older builds
   are not enumerable without directory listings, so they stay missing
   until gcsweb recovers.
-- It keeps tests matching `--suite-filter` (`Windows_Containers` by
+- It keeps tests matching `--suite-filter` (`sig-windows` by
   default) and collapses duplicate OCP IDs with failure precedence.
 - It reads the WMCO operator version from the run's step logs when the
   ClusterServiceVersion name is printed there, so Build Health rows keep

@@ -61,13 +61,13 @@ collector:
     url: "https://reportportal-openshift.apps.dno.ocp-hub.prod.psi.redhat.com"
     project: "prow"
     job_patterns:
-      - "periodic-ci-openshift-openshift-tests-private-release-{version}-*-winc-*"
-      - "periodic-ci-openshift-windows-machine-config-operator-release-{version}-*"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-*"
+      - "pull-ci-openshift-windows-machine-config-operator-master-ote-*"
 
 tracking:
   versions: ["4.21", "4.22"]
   platforms: ["aws", "azure", "gcp", "nutanix"]
-  test_suite_filter: "Windows_Containers"  # Filter to specific test suite
+  test_suite_filter: "sig-windows"  # Filter to specific test suite
   lookback_days: 30
   blocklist:
     - "OCP-60944"  # Removed from suite
@@ -261,7 +261,7 @@ Configure in `config.yaml`:
 
 ```yaml
 tracking:
-  test_suite_filter: "Windows_Containers"  # Filter to specific test suite
+  test_suite_filter: "sig-windows"  # Filter to specific test suite
 ```
 
 **How it works:**
@@ -273,7 +273,7 @@ tracking:
 
 | Team                  | Filter Value           | What it collects                              |
 |-----------------------|------------------------|----------------------------------------------|
-| Windows Containers    | `"Windows_Containers"` | Only WINC tests                              |
+| Windows OTE           | `"sig-windows"`        | Only Windows OTE tests                       |
 | Networking            | `"Networking"`         | Only Networking tests                        |
 | Storage               | `"Storage"`            | Only Storage tests                           |
 | Security & Compliance | `"Security"`           | Security-related tests                       |
@@ -311,7 +311,7 @@ ORDER BY pass_rate ASC
 
 Fetches test results and **actual logs** from ReportPortal API:
 
-1. **Job Runs**: Query `/api/v1/prow/launch` for periodic WINC jobs
+1. **Job Runs**: Query `/api/v1/prow/launch` for periodic OTE jobs
 2. **Test Items**: Query `/api/v1/prow/item` for test steps (OCP-* tests)
 3. **Logs**: For each failed test, fetch from `/api/v1/prow/log?filter.eq.item=<id>`
    - Combines all log messages (ERROR, INFO levels)
@@ -340,7 +340,7 @@ collector:
   prow_gcs:
     bucket: "origin-ci-test"
     job_names:
-      - "periodic-ci-openshift-openshift-tests-private-release-4.21-amd64-aws-winc-e2e"
+      - "periodic-ci-openshift-windows-machine-config-operator-master-ote-aws-e2e-ote-periodic"
     max_builds_per_job: 50
 ```
 

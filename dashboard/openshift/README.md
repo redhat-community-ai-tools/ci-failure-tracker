@@ -1,6 +1,6 @@
 # OpenShift Deployment
 
-Deploy WINC CI Health Dashboard to OpenShift.
+Deploy OTE CI Health Dashboard to OpenShift.
 
 ## Prerequisites
 
@@ -13,8 +13,8 @@ Deploy WINC CI Health Dashboard to OpenShift.
 ```bash
 # 1. Create project
 oc new-project winc-dashboard \
-  --display-name="WINC CI Health Dashboard" \
-  --description="Windows Containers QE CI test health tracking"
+  --display-name="OTE CI Health Dashboard" \
+  --description="Windows OTE QE CI test health tracking"
 
 # 2. Create secrets
 # ReportPortal API token
@@ -89,7 +89,7 @@ Click the **"🔄 Refresh Data"** button in the dashboard to collect test result
 6. Dashboard data refreshes automatically when complete (no page reload)
 
 **What's collected:**
-- 36 job runs (periodic WINC jobs from last 30 days)
+- 36 job runs (periodic OTE jobs from last 30 days)
 - 3122 test results (only OCP-* tests, infrastructure failures excluded)
 - **Actual test logs** (not AI summaries) stored in `error_message` field
 - Pass rates, timestamps, versions, platforms
