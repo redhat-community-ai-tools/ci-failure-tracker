@@ -96,3 +96,46 @@ class TestAgentsMdLintingRule:
         assert re.search(r'^ruff\b', content, re.MULTILINE), (
             'ruff should be listed in dashboard/requirements.txt'
         )
+
+
+class TestAgentsMdConfigExampleAccuracyRule:
+    """Verify AGENTS.md has a rule about preserving config key names in docs."""
+
+    def _get_rule_text(self):
+        """Find the Config example accuracy rule in AGENTS.md."""
+        rules_section = _get_rules_section()
+        match = re.search(
+            r'^\d+\.\s+\*\*Config example accuracy\.\*\*.*?(?=^\d+\.\s|\Z)',
+            rules_section,
+            re.MULTILINE | re.DOTALL,
+        )
+        return match.group(0) if match else None
+
+    def test_config_example_accuracy_rule_exists(self):
+        """AGENTS.md must have a rule about config example accuracy."""
+        rule_text = self._get_rule_text()
+        assert rule_text is not None, (
+            'AGENTS.md must contain a "Config example accuracy" rule'
+        )
+
+    def test_rule_mentions_structural_identifiers(self):
+        """The rule must explain config keys are structural identifiers."""
+        rule_text = self._get_rule_text()
+        assert rule_text is not None, (
+            'Config example accuracy rule not found in AGENTS.md'
+        )
+        assert 'structural identifiers' in rule_text, (
+            'Config example accuracy rule must state that config keys '
+            'are structural identifiers'
+        )
+
+    def test_rule_mentions_config_key_verification(self):
+        """The rule must require verifying keys match config.yaml."""
+        rule_text = self._get_rule_text()
+        assert rule_text is not None, (
+            'Config example accuracy rule not found in AGENTS.md'
+        )
+        assert 'config key names' in rule_text.lower(), (
+            'Config example accuracy rule must mention verifying '
+            'config key names'
+        )
