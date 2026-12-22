@@ -2,7 +2,7 @@
 
 Validates that:
 1. Pre-classifiers do not set model_name (badge suppressed in UI).
-2. GLM AI results include model_name set to the actual model identifier.
+2. AI analysis results include model_name set to the actual model identifier.
 3. Failed-analysis results include model_name of the last-attempted model.
 4. model_name is persisted in and returned from the database.
 5. The configured model in config.yaml matches the analyzer's setting.

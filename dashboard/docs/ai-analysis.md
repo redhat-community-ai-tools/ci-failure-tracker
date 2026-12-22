@@ -74,7 +74,7 @@ oc rollout restart deployment/winc-dashboard-poc
    - Confidence level
    - Evidence from logs
    - Suggested action
-   - Model badge (shown for GLM AI results; suppressed for rule-based
+   - Model badge (shown for AI analysis results; suppressed for rule-based
      pre-classifier results)
    - Auto-generated issue template
 
@@ -101,7 +101,7 @@ analysis_mode: "glm-ai"
 ```
 - Uses the Ergo model via the internal enMaas gateway
 - Results include `model_name` set to the actual model identifier
-  (e.g. `rits/Amazon-FMR/Ergo`), displayed as a badge in the dashboard
+  (e.g. `Amazon Ergo`), displayed as a badge in the dashboard
 - Used for failures the pre-classifiers cannot classify, and also
   invoked unconditionally during explicit re-analysis (Re-analyze
   bypasses pre-classifiers)
@@ -151,7 +151,7 @@ current `glm-ai`.
   "suggested_action": "Increase CSI driver timeout for Azure from 2m to 5m",
   "issue_title": "Bug: Windows pod fails to mount projected volume on Azure",
   "issue_description": "Detailed description...",
-  "model_name": "rits/Amazon-FMR/Ergo"
+  "model_name": "Amazon Ergo"
 }
 ```
 
