@@ -67,25 +67,25 @@ class TestAgentsMdRuleNumbering:
 
 
 class TestAgentsMdLintingRule:
-    """Verify AGENTS.md rule 7 includes ruff linting step."""
+    """Verify AGENTS.md rule 8 includes ruff linting step."""
 
-    def _get_rule7_text(self):
-        """Extract the text of rule 7 from AGENTS.md."""
+    def _get_rule8_text(self):
+        """Extract the text of rule 8 from AGENTS.md."""
         rules_section = _get_rules_section()
-        # Match rule 7 up to the next rule number
+        # Match rule 8 up to the next rule number
         match = re.search(
-            r'^7\.\s.*?(?=^\d+\.\s|\Z)',
+            r'^8\.\s.*?(?=^\d+\.\s|\Z)',
             rules_section,
             re.MULTILINE | re.DOTALL,
         )
-        assert match is not None, 'Rule 7 not found in AGENTS.md'
+        assert match is not None, 'Rule 8 not found in AGENTS.md'
         return match.group(0)
 
-    def test_rule7_includes_ruff_check(self):
-        """Rule 7 should instruct agents to run ruff check --select F."""
-        rule7 = self._get_rule7_text()
-        assert 'ruff check --select F' in rule7, (
-            'AGENTS.md rule 7 should include ruff check --select F step'
+    def test_rule8_includes_ruff_check(self):
+        """Rule 8 should instruct agents to run ruff check --select F."""
+        rule8 = self._get_rule8_text()
+        assert 'ruff check --select F' in rule8, (
+            'AGENTS.md rule 8 should include ruff check --select F step'
         )
 
     def test_ruff_in_requirements(self):
