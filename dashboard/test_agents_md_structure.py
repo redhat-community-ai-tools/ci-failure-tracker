@@ -121,7 +121,9 @@ class TestAgentsMdConfigExampleAccuracyRule:
     def test_rule_mentions_structural_identifiers(self):
         """The rule must explain config keys are structural identifiers."""
         rule_text = self._get_rule_text()
-        assert rule_text is not None, 'Rule not found'
+        assert rule_text is not None, (
+            'Config example accuracy rule not found in AGENTS.md'
+        )
         assert 'structural identifiers' in rule_text, (
             'Config example accuracy rule must state that config keys '
             'are structural identifiers'
@@ -130,7 +132,9 @@ class TestAgentsMdConfigExampleAccuracyRule:
     def test_rule_mentions_config_key_verification(self):
         """The rule must require verifying keys match config.yaml."""
         rule_text = self._get_rule_text()
-        assert rule_text is not None, 'Rule not found'
+        assert rule_text is not None, (
+            'Config example accuracy rule not found in AGENTS.md'
+        )
         assert 'config key names' in rule_text.lower(), (
             'Config example accuracy rule must mention verifying '
             'config key names'
