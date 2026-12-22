@@ -353,3 +353,27 @@ ai:
     - "rits/zai-org/glm-5-3"
     - "rits/meta-models/Muse-Spark-Open-816B-A42B-NVFP4"
     - "rits/thinkingmachines/Inkling-2-Small"
+
+  # Source retrieval for prompt enrichment.  The analyzer fetches test
+  # source code and product component commit history from GitHub to
+  # give the AI model more context when classifying failures.
+  #
+  # Auth is resolved in order: user OAuth token (when a user is
+  # logged in), GitHub App installation token (from env-var credentials
+  # GITHUB_APP_ID / GITHUB_APP_PRIVATE_KEY / GITHUB_APP_INSTALLATION_ID),
+  # or the GITHUB_TOKEN env var.
+  source_retrieval:
+    # Repository and path where OCP test source lives.
+    test_repo: "openshift/windows-machine-config-operator"
+    test_path: "ote/test/e2e"
+    # Maximum characters of source content included in the AI prompt.
+    max_source_chars: 2000
+    # Per-request timeout for GitHub API calls (seconds).
+    request_timeout: 10
+    # Map component names (from error messages) to their source repos.
+    component_repos:
+      wmco: "openshift/windows-machine-config-operator"
+      windows-machine-config-operator: "openshift/windows-machine-config-operator"
+      csi-proxy: "kubernetes-csi/csi-proxy"
+      hybrid-overlay: "ovn-org/ovn-kubernetes"
+      kubelet: "kubernetes/kubernetes"
