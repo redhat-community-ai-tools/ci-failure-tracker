@@ -1043,6 +1043,8 @@ class DashboardDatabase:
         Prefers manual_classification from test_results; falls back to
         failure_type from ai_analyses.
 
+        Uses batch queries (at most 2) regardless of input size.
+
         Args:
             test_names_versions: List of (test_name, version) tuples
 
@@ -1053,39 +1055,75 @@ class DashboardDatabase:
             return {}
 
         cursor = self.conn.cursor()
-        result = {}
+        result = {
+            f"{test_name}::{version}": None
+            for test_name, version in test_names_versions
+        }
 
-        for test_name, version in test_names_versions:
-            key = f"{test_name}::{version}"
+        # Chunk size chosen to stay well under SQLite's
+        # SQLITE_MAX_VARIABLE_NUMBER (999 on older builds).
+        # 400 pairs = 800 params, safely below the limit.
+        chunk_size = 400
 
-            # First try manual_classification from test_results
-            cursor.execute("""
-                SELECT manual_classification
-                FROM test_results
-                WHERE test_name = ? AND version = ?
-                AND manual_classification IS NOT NULL
-                ORDER BY timestamp DESC
-                LIMIT 1
-            """, (test_name, version))
-            row = cursor.fetchone()
-            if row and row['manual_classification']:
-                result[key] = row['manual_classification']
-                continue
+        manual_found = set()
 
-            # Fall back to failure_type from ai_analyses
-            cursor.execute("""
-                SELECT failure_type
-                FROM ai_analyses
-                WHERE test_name = ? AND version = ?
-                AND failure_type IS NOT NULL
-                ORDER BY analysis_date DESC
-                LIMIT 1
-            """, (test_name, version))
-            row = cursor.fetchone()
-            if row and row['failure_type']:
-                result[key] = row['failure_type']
-            else:
-                result[key] = None
+        # Batch query 1: manual classifications from test_results
+        for i in range(0, len(test_names_versions), chunk_size):
+            chunk = test_names_versions[i:i + chunk_size]
+            placeholders = ','.join(['(?,?)'] * len(chunk))
+            batch_params = [v for pair in chunk for v in pair]
+
+            cursor.execute(f"""
+                SELECT test_name, version, manual_classification
+                FROM (
+                    SELECT test_name, version, manual_classification,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY test_name, version
+                               ORDER BY timestamp DESC
+                           ) AS rn
+                    FROM test_results
+                    WHERE (test_name, version) IN (VALUES {placeholders})
+                    AND manual_classification IS NOT NULL
+                )
+                WHERE rn = 1
+            """, batch_params)
+
+            for row in cursor.fetchall():
+                key = f"{row['test_name']}::{row['version']}"
+                if row['manual_classification']:
+                    result[key] = row['manual_classification']
+                    manual_found.add((row['test_name'], row['version']))
+
+        # Batch query 2: AI classifications for remaining pairs
+        remaining = [
+            pair for pair in test_names_versions
+            if pair not in manual_found
+        ]
+        for i in range(0, len(remaining), chunk_size):
+            chunk = remaining[i:i + chunk_size]
+            placeholders = ','.join(['(?,?)'] * len(chunk))
+            batch_params = [v for pair in chunk for v in pair]
+
+            cursor.execute(f"""
+                SELECT test_name, version, failure_type
+                FROM (
+                    SELECT test_name, version, failure_type,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY test_name, version
+                               ORDER BY analysis_date DESC
+                           ) AS rn
+                    FROM ai_analyses
+                    WHERE (test_name, version)
+                        IN (VALUES {placeholders})
+                    AND failure_type IS NOT NULL
+                )
+                WHERE rn = 1
+            """, batch_params)
+
+            for row in cursor.fetchall():
+                key = f"{row['test_name']}::{row['version']}"
+                if row['failure_type']:
+                    result[key] = row['failure_type']
 
         return result
 
