@@ -411,7 +411,6 @@ def detect_infra_flake(error_message: str, log_url: str = None, log_text: str = 
                 'is_product_bug': False,
                 'pre_classified': True,
                 'pre_classifier': 'dns_flake_detector',
-                'model_name': 'pre-classifier',
                 'cost': 0.0,
                 'analysis_mode': 'pre-classifier',
             }
@@ -441,7 +440,6 @@ def detect_infra_flake(error_message: str, log_url: str = None, log_text: str = 
             'is_product_bug': False,
             'pre_classified': True,
             'pre_classifier': 'quota_detector',
-            'model_name': 'pre-classifier',
             'cost': 0.0,
             'analysis_mode': 'pre-classifier',
         }
@@ -517,7 +515,6 @@ def detect_timeout_flake(
         'is_product_bug': False,
         'pre_classified': True,
         'pre_classifier': 'timeout_flake_detector',
-        'model_name': 'pre-classifier',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
     }
@@ -626,7 +623,6 @@ def detect_wmco_golang_version_mismatch(
         ),
         'pre_classified': True,
         'pre_classifier': 'wmco_golang_mismatch_detector',
-        'model_name': 'pre-classifier',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
     }
@@ -690,7 +686,6 @@ def detect_wmco_not_ready(error_message: str) -> Optional[Dict[str, Any]]:
         'is_product_bug': False,
         'pre_classified': True,
         'pre_classifier': 'wmco_not_ready_detector',
-        'model_name': 'pre-classifier',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
     }
@@ -749,7 +744,6 @@ def detect_known_flaky_test(
         'is_product_bug': False,
         'pre_classified': True,
         'pre_classifier': 'known_flaky_test_detector',
-        'model_name': 'pre-classifier',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
     }
@@ -868,7 +862,6 @@ def detect_cross_platform_failure(
         'is_product_bug': False,
         'pre_classified': True,
         'pre_classifier': 'cross_platform_detector',
-        'model_name': 'pre-classifier',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
     }
@@ -1181,6 +1174,7 @@ class HybridFailureAnalyzer:
         # Step 2: Use GLM AI for analysis
         logger.info(f"Analyzing {test_name} with GLM AI")
         used_model = self.model
+        attempted_model = self.model
         analysis_start = time.monotonic()
         api_result, fallback_reason = self._try_api_analysis(
             test_name, error_message, log_url, platform, version,
@@ -1216,6 +1210,7 @@ class HybridFailureAnalyzer:
                     f"remaining budget: {remaining:.0f}s)"
                 )
                 self.timeout_error = False
+                attempted_model = fallback_model
                 api_result, fallback_reason = self._try_api_analysis(
                     test_name, error_message, log_url, platform,
                     version,
@@ -1270,7 +1265,7 @@ class HybridFailureAnalyzer:
                 'component': 'glm-ai',
                 'confidence': 0,
                 'analysis_mode': 'failed',
-                'model_name': used_model,
+                'model_name': attempted_model,
                 'cost': 0.0,
                 'needs_human_review': True,
                 'review_reason': (
@@ -1284,7 +1279,7 @@ class HybridFailureAnalyzer:
             'component': 'glm-ai',
             'confidence': 0,
             'analysis_mode': 'failed',
-            'model_name': used_model,
+            'model_name': attempted_model,
             'cost': 0.0,
             'needs_human_review': True,
             'review_reason': 'AI analysis failed. Manual investigation required.',

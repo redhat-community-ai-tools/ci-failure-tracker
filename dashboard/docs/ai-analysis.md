@@ -74,6 +74,8 @@ oc rollout restart deployment/winc-dashboard-poc
    - Confidence level
    - Evidence from logs
    - Suggested action
+   - Model badge (shown for GLM AI results; suppressed for rule-based
+     pre-classifier results)
    - Auto-generated issue template
 
 8. Click "Copy Issue Template" to copy to clipboard for Jira/GitHub
@@ -89,7 +91,8 @@ oc rollout restart deployment/winc-dashboard-poc
   built with a different Go minor than the payload, which is exactly what
   the test exists to catch), while `ContainerCreating` on the operator pod
   is an **automation bug** (the test reads logs before the pod starts)
-- Results carry `analysis_mode: "pre-classifier"`
+- Results carry `analysis_mode: "pre-classifier"` with no `model_name`
+  (the dashboard suppresses the model badge for these results)
 - Perfect default for CI triage
 
 ### GLM Mode (enMaas)
@@ -97,6 +100,8 @@ oc rollout restart deployment/winc-dashboard-poc
 analysis_mode: "glm-ai"
 ```
 - Uses the Ergo model via the internal enMaas gateway
+- Results include `model_name` set to the actual model identifier
+  (e.g. `rits/Amazon-FMR/Ergo`), displayed as a badge in the dashboard
 - Used for failures the pre-classifiers cannot classify, and also
   invoked unconditionally during explicit re-analysis (Re-analyze
   bypasses pre-classifiers)
@@ -145,7 +150,8 @@ current `glm-ai`.
   "evidence": "Log shows: 'MountVolume.SetUp failed: timed out waiting for Azure disk'",
   "suggested_action": "Increase CSI driver timeout for Azure from 2m to 5m",
   "issue_title": "Bug: Windows pod fails to mount projected volume on Azure",
-  "issue_description": "Detailed description..."
+  "issue_description": "Detailed description...",
+  "model_name": "rits/Amazon-FMR/Ergo"
 }
 ```
 
