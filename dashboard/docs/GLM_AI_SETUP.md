@@ -108,7 +108,9 @@ The analyzer uses a 2-tier system:
    with structured prompts
 
 **Note:** When using Re-analyze, pre-classifiers are bypassed and the
-failure is sent directly to GLM for a fresh AI analysis.  The Dockerfile
+failure is sent directly to GLM for a fresh AI analysis. Each
+Re-analyze click rotates to the next model in the configured chain
+(primary → fallback models → wrap around).  The Dockerfile
 configures threaded Gunicorn workers (`-k gthread --threads 4`) so that
 GLM requests do not block other dashboard traffic; see
 [ai-analysis.md](ai-analysis.md#threaded-gunicorn-workers) for details.
