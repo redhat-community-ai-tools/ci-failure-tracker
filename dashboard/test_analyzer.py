@@ -23,6 +23,7 @@ from src.ai.analyzer import (
     AI_FALLBACK_TIMEOUT_MULTIPLIER,
     AI_MAX_TIMEOUT_SECONDS,
     AI_WORKER_TIMEOUT_BUDGET,
+    OFFLINE_CLASSIFIER_MODEL_NAME,
 )
 
 
@@ -2079,3 +2080,50 @@ class TestModelFallback:
         )
         assert result2['analysis_mode'] == 'glm-ai'
         assert 'timed out' not in result2.get('root_cause', '')
+
+
+class TestOfflineClassifierConstant:
+    """Tests for the OFFLINE_CLASSIFIER_MODEL_NAME constant."""
+
+    def test_constant_value(self):
+        """Constant has the expected value."""
+        assert OFFLINE_CLASSIFIER_MODEL_NAME == 'offline-classifier'
+
+    def test_no_magic_string_in_analyzer(self):
+        """The literal appears only once in analyzer.py (the constant def)."""
+        import inspect
+        import re
+        source = inspect.getsource(analyzer_module)
+        matches = re.findall(r"'offline-classifier'", source)
+        assert len(matches) == 1, (
+            f"Expected 1 occurrence (constant def), found {len(matches)}"
+        )
+
+    def test_preclassifiers_use_constant(self):
+        """Pre-classifier results use the constant, not a hardcoded value."""
+        # DNS flake
+        result = detect_infra_flake(
+            "dial tcp: lookup foo on 10.0.0.1:53: no such host"
+        )
+        assert result is not None
+        assert result['model_name'] == OFFLINE_CLASSIFIER_MODEL_NAME
+
+        # Timeout flake
+        result = detect_timeout_flake(
+            "Failed to check Windows machine should be in "
+            "Provisioning phase and not reconciled after waiting "
+            "up to 5 minutes",
+            pass_rate=90.0,
+        )
+        assert result is not None
+        assert result['model_name'] == OFFLINE_CLASSIFIER_MODEL_NAME
+
+    def test_model_name_not_similar_strings(self):
+        """Pre-classifiers do not use similar-but-wrong model names."""
+        result = detect_infra_flake(
+            "dial tcp: lookup foo on 10.0.0.1:53: no such host"
+        )
+        assert result is not None
+        assert result['model_name'] != 'offline_classifier'
+        assert result['model_name'] != 'offlineclassifier'
+        assert result['model_name'] != 'offline-classifer'
