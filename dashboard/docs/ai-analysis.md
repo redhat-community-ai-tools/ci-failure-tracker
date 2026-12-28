@@ -74,8 +74,9 @@ oc rollout restart deployment/winc-dashboard-poc
    - Confidence level
    - Evidence from logs
    - Suggested action
-   - Model badge (shown for AI analysis results; suppressed for rule-based
-     pre-classifier results)
+   - Model badge (shown for all analysis results: AI results display the
+     model identifier; pre-classifier results display an amber "Offline
+     Analysis" badge)
    - Auto-generated issue template
 
 8. Click "Copy Issue Template" to copy to clipboard for Jira/GitHub
@@ -91,8 +92,9 @@ oc rollout restart deployment/winc-dashboard-poc
   built with a different Go minor than the payload, which is exactly what
   the test exists to catch), while `ContainerCreating` on the operator pod
   is an **automation bug** (the test reads logs before the pod starts)
-- Results carry `analysis_mode: "pre-classifier"` with no `model_name`
-  (the dashboard suppresses the model badge for these results)
+- Results carry `analysis_mode: "pre-classifier"` with
+  `model_name: "offline-classifier"` (the dashboard displays an amber
+  "Offline Analysis" badge for these results)
 - Perfect default for CI triage
 
 ### GLM Mode (enMaas)
@@ -195,7 +197,9 @@ To force a fresh analysis manually, click the **Re-analyze** button
 that appears after a successful analysis. This bypasses the cache,
 skips all offline pre-classifiers (DNS, quota, timeout, known-flaky,
 cross-platform), and sends the failure directly to GLM for a fresh
-AI analysis.
+AI analysis. Each Re-analyze click rotates to the next model in the
+configured chain (primary → fallback models → wrap around), so
+successive clicks provide a fresh perspective from a different model.
 
 Alternatively, you can use the browser console:
 

@@ -190,12 +190,10 @@ class TestModelRotation:
     def _make_analyzer(self, primary='model-a', fallbacks=None):
         analyzer = HybridFailureAnalyzer.__new__(HybridFailureAnalyzer)
         analyzer.model = primary
-        analyzer.endpoint = 'https://api.enmaas.devshift.net/v1/chat/completions'
-        analyzer.api_key = 'fake-key'
+        analyzer.endpoint = 'https://example.com/v1'
         analyzer.api_key_env = 'ENMAAS_KEY'
         analyzer.timeout_seconds = 30
         analyzer.timeout_error = False
-        analyzer.provider = 'enmaas'
         analyzer.fallback_models = fallbacks or []
         return analyzer
 
