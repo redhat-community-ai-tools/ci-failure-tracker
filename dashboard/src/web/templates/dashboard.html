@@ -1032,7 +1032,7 @@
         const escapeHtml = (str) => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;').replace(/"/g, '&quot;');
 
         // Model name used by pre-classifiers (pattern matching, no AI model)
-        const OFFLINE_CLASSIFIER_MODEL = 'offline-classifier';
+        const OFFLINE_CLASSIFIER_MODEL_NAME = 'offline-classifier';
 
         // Shared classification lookup maps (used by save, load, and AI analysis)
         const classNames = {
@@ -1641,7 +1641,7 @@
                         content.innerHTML = `
                             <div style="margin-bottom: 12px;">
                                 <span style="display: inline-block; background: ${classColor}; color: white; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 600; text-transform: uppercase;">AI Suggestion: ${className}</span>
-                                ${analysis.model_name ? `<span style="display: inline-block; background: ${analysis.model_name === OFFLINE_CLASSIFIER_MODEL ? '#b45309' : '#e5e7eb'}; color: ${analysis.model_name === OFFLINE_CLASSIFIER_MODEL ? '#fff' : '#374151'}; padding: 4px 10px; border-radius: 12px; font-size: 11px; margin-left: 8px;" title="${analysis.model_name === OFFLINE_CLASSIFIER_MODEL ? 'Classified by pattern matching — no AI model used' : 'Model used for analysis'}">${analysis.model_name === OFFLINE_CLASSIFIER_MODEL ? 'Offline Analysis' : 'Model: ' + escapeHtml(analysis.model_name)}</span>` : ''}
+                                ${analysis.model_name ? `<span style="display: inline-block; background: ${analysis.model_name === OFFLINE_CLASSIFIER_MODEL_NAME ? '#b45309' : '#e5e7eb'}; color: ${analysis.model_name === OFFLINE_CLASSIFIER_MODEL_NAME ? '#fff' : '#374151'}; padding: 4px 10px; border-radius: 12px; font-size: 11px; margin-left: 8px;" title="${analysis.model_name === OFFLINE_CLASSIFIER_MODEL_NAME ? 'Classified by pattern matching — no AI model used' : 'Model used for analysis'}">${analysis.model_name === OFFLINE_CLASSIFIER_MODEL_NAME ? 'Offline Analysis' : 'Model: ' + escapeHtml(analysis.model_name)}</span>` : ''}
                             </div>
                             <div style="background: #f9fafb; padding: 15px; border-radius: 6px; margin-bottom: 12px;">
                                 <div style="font-weight: 600; color: #374151; margin-bottom: 8px;">Root Cause:</div>
@@ -1783,7 +1783,7 @@
                     content.innerHTML = `
                         <div style="margin-bottom: 12px;">
                             <span style="display: inline-block; background: ${liveClassColor}; color: white; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 600; text-transform: uppercase;">AI Suggestion: ${liveClassName}</span>
-                            ${data.model_name ? `<span style="display: inline-block; background: ${data.model_name === OFFLINE_CLASSIFIER_MODEL ? '#b45309' : '#e5e7eb'}; color: ${data.model_name === OFFLINE_CLASSIFIER_MODEL ? '#fff' : '#374151'}; padding: 4px 10px; border-radius: 12px; font-size: 11px; margin-left: 8px;" title="${data.model_name === OFFLINE_CLASSIFIER_MODEL ? 'Classified by pattern matching — no AI model used' : 'Model used for analysis'}">${data.model_name === OFFLINE_CLASSIFIER_MODEL ? 'Offline Analysis' : 'Model: ' + escapeHtml(data.model_name)}</span>` : ''}
+                            ${data.model_name ? `<span style="display: inline-block; background: ${data.model_name === OFFLINE_CLASSIFIER_MODEL_NAME ? '#b45309' : '#e5e7eb'}; color: ${data.model_name === OFFLINE_CLASSIFIER_MODEL_NAME ? '#fff' : '#374151'}; padding: 4px 10px; border-radius: 12px; font-size: 11px; margin-left: 8px;" title="${data.model_name === OFFLINE_CLASSIFIER_MODEL_NAME ? 'Classified by pattern matching — no AI model used' : 'Model used for analysis'}">${data.model_name === OFFLINE_CLASSIFIER_MODEL_NAME ? 'Offline Analysis' : 'Model: ' + escapeHtml(data.model_name)}</span>` : ''}
                         </div>
                         <div style="background: #f9fafb; padding: 15px; border-radius: 6px; margin-bottom: 12px;">
                             <div style="font-weight: 600; color: #374151; margin-bottom: 8px;">Root Cause:</div>

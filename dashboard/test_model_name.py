@@ -1,7 +1,7 @@
 """Tests for model_name tracking through the analysis pipeline.
 
 Validates that:
-1. Pre-classifiers set model_name to 'offline-classifier'.
+1. Pre-classifiers set model_name to OFFLINE_CLASSIFIER_MODEL_NAME.
 2. AI analysis results include model_name set to the actual model identifier.
 3. Failed-analysis results include model_name of the last-attempted model.
 4. model_name is persisted in and returned from the database.
@@ -23,22 +23,23 @@ from src.ai.analyzer import (
     detect_wmco_golang_version_mismatch,
     detect_wmco_not_ready,
     HybridFailureAnalyzer,
+    OFFLINE_CLASSIFIER_MODEL_NAME,
 )
 from src.storage.database import DashboardDatabase
 
 
 class TestPreClassifierModelName:
-    """Pre-classifiers set model_name to 'offline-classifier'."""
+    """Pre-classifiers set model_name to OFFLINE_CLASSIFIER_MODEL_NAME."""
 
     def test_dns_flake_offline_classifier(self):
         result = detect_infra_flake('no such host example.com')
         assert result is not None
-        assert result['model_name'] == 'offline-classifier'
+        assert result['model_name'] == OFFLINE_CLASSIFIER_MODEL_NAME
 
     def test_quota_detector_offline_classifier(self):
         result = detect_infra_flake('quota exceeded for resource')
         assert result is not None
-        assert result['model_name'] == 'offline-classifier'
+        assert result['model_name'] == OFFLINE_CLASSIFIER_MODEL_NAME
 
     def test_timeout_flake_offline_classifier(self):
         result = detect_timeout_flake(
@@ -46,7 +47,7 @@ class TestPreClassifierModelName:
             pass_rate=90.0,
         )
         assert result is not None
-        assert result['model_name'] == 'offline-classifier'
+        assert result['model_name'] == OFFLINE_CLASSIFIER_MODEL_NAME
 
     def test_known_flaky_test_offline_classifier(self):
         result = detect_known_flaky_test(
@@ -55,7 +56,7 @@ class TestPreClassifierModelName:
             pass_rate=80.0,
         )
         assert result is not None
-        assert result['model_name'] == 'offline-classifier'
+        assert result['model_name'] == OFFLINE_CLASSIFIER_MODEL_NAME
 
     def test_cross_platform_offline_classifier(self):
         failures = [
@@ -65,14 +66,14 @@ class TestPreClassifierModelName:
         ]
         result = detect_cross_platform_failure('timeout error', failures)
         assert result is not None
-        assert result['model_name'] == 'offline-classifier'
+        assert result['model_name'] == OFFLINE_CLASSIFIER_MODEL_NAME
 
     def test_wmco_golang_mismatch_offline_classifier(self):
         result = detect_wmco_golang_version_mismatch(
             'Unmatching golang version'
         )
         assert result is not None
-        assert result['model_name'] == 'offline-classifier'
+        assert result['model_name'] == OFFLINE_CLASSIFIER_MODEL_NAME
 
     def test_wmco_not_ready_offline_classifier(self):
         result = detect_wmco_not_ready(
@@ -80,7 +81,7 @@ class TestPreClassifierModelName:
             'is waiting to start: ContainerCreating'
         )
         assert result is not None
-        assert result['model_name'] == 'offline-classifier'
+        assert result['model_name'] == OFFLINE_CLASSIFIER_MODEL_NAME
 
 
 @pytest.fixture
@@ -132,12 +133,12 @@ class TestModelNameDatabase:
             'failure_type': 'system_issue',
             'analysis_mode': 'pre-classifier',
             'cost': 0.0,
-            'model_name': 'offline-classifier',
+            'model_name': OFFLINE_CLASSIFIER_MODEL_NAME,
         }
         db.save_ai_analysis('OCP-55555', '4.22', analysis=analysis)
         cached = db.get_ai_analysis('OCP-55555', '4.22')
         assert cached is not None
-        assert cached['model_name'] == 'offline-classifier'
+        assert cached['model_name'] == OFFLINE_CLASSIFIER_MODEL_NAME
 
 
 class TestModelNameFailedAnalysis:
@@ -273,8 +274,8 @@ class TestModelRotation:
         assert calls[0] == 'model-a'
 
     def test_offline_classifier_previous_model_uses_primary(self):
-        """previous_model='offline-classifier' (pre-classifier) is not
-        in the model chain, so the primary model is used."""
+        """previous_model=OFFLINE_CLASSIFIER_MODEL_NAME (pre-classifier)
+        is not in the model chain, so the primary model is used."""
         analyzer = self._make_analyzer(
             'model-a', ['model-b'])
         calls = []
@@ -289,7 +290,7 @@ class TestModelRotation:
                        return_value=None):
                 analyzer.analyze_failure(
                     'T1', 'err', '', 'aws', '4.22', force_ai=True,
-                    previous_model='offline-classifier')
+                    previous_model=OFFLINE_CLASSIFIER_MODEL_NAME)
         assert calls[0] == 'model-a'
 
     def test_rotation_fallback_on_first_failure(self):
