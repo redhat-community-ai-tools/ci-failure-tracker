@@ -88,6 +88,10 @@ AI_DEFAULT_SOURCE_COMPONENT_REPOS: Dict[str, str] = {
     'kubelet': 'kubernetes/kubernetes',
 }
 
+# Model name returned by pre-classifiers that classify failures via
+# pattern matching without calling an AI model.
+OFFLINE_CLASSIFIER_MODEL_NAME = 'offline-classifier'
+
 
 def _host_allowed(hostname: str) -> bool:
     """True when the API key may be sent to this host."""
@@ -731,7 +735,7 @@ def detect_infra_flake(error_message: str, log_url: str = None, log_text: str = 
                 'pre_classifier': 'dns_flake_detector',
                 'cost': 0.0,
                 'analysis_mode': 'pre-classifier',
-                'model_name': 'offline-classifier',
+                'model_name': OFFLINE_CLASSIFIER_MODEL_NAME,
             }
 
     # Check cloud quota failures
@@ -761,7 +765,7 @@ def detect_infra_flake(error_message: str, log_url: str = None, log_text: str = 
             'pre_classifier': 'quota_detector',
             'cost': 0.0,
             'analysis_mode': 'pre-classifier',
-            'model_name': 'offline-classifier',
+            'model_name': OFFLINE_CLASSIFIER_MODEL_NAME,
         }
 
     return None
@@ -837,7 +841,7 @@ def detect_timeout_flake(
         'pre_classifier': 'timeout_flake_detector',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
-        'model_name': 'offline-classifier',
+        'model_name': OFFLINE_CLASSIFIER_MODEL_NAME,
     }
 
 
@@ -946,7 +950,7 @@ def detect_wmco_golang_version_mismatch(
         'pre_classifier': 'wmco_golang_mismatch_detector',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
-        'model_name': 'offline-classifier',
+        'model_name': OFFLINE_CLASSIFIER_MODEL_NAME,
     }
 
 
@@ -1010,7 +1014,7 @@ def detect_wmco_not_ready(error_message: str) -> Optional[Dict[str, Any]]:
         'pre_classifier': 'wmco_not_ready_detector',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
-        'model_name': 'offline-classifier',
+        'model_name': OFFLINE_CLASSIFIER_MODEL_NAME,
     }
 
 
@@ -1069,7 +1073,7 @@ def detect_known_flaky_test(
         'pre_classifier': 'known_flaky_test_detector',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
-        'model_name': 'offline-classifier',
+        'model_name': OFFLINE_CLASSIFIER_MODEL_NAME,
     }
 
 
@@ -1188,7 +1192,7 @@ def detect_cross_platform_failure(
         'pre_classifier': 'cross_platform_detector',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
-        'model_name': 'offline-classifier',
+        'model_name': OFFLINE_CLASSIFIER_MODEL_NAME,
     }
 
 
