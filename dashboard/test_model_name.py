@@ -1,11 +1,12 @@
 """Tests for model_name tracking through the analysis pipeline.
 
 Validates that:
-1. Pre-classifiers do not set model_name (badge suppressed in UI).
+1. Pre-classifiers set model_name to 'offline-classifier'.
 2. AI analysis results include model_name set to the actual model identifier.
 3. Failed-analysis results include model_name of the last-attempted model.
 4. model_name is persisted in and returned from the database.
 5. The configured model in config.yaml matches the analyzer's setting.
+6. Model rotation on re-analyze uses the next model in the chain.
 """
 
 import os
@@ -27,36 +28,36 @@ from src.storage.database import DashboardDatabase
 
 
 class TestPreClassifierModelName:
-    """Pre-classifiers must not include model_name (badge suppressed)."""
+    """Pre-classifiers set model_name to 'offline-classifier'."""
 
-    def test_dns_flake_no_model_name(self):
+    def test_dns_flake_offline_classifier(self):
         result = detect_infra_flake('no such host example.com')
         assert result is not None
-        assert 'model_name' not in result
+        assert result['model_name'] == 'offline-classifier'
 
-    def test_quota_detector_no_model_name(self):
+    def test_quota_detector_offline_classifier(self):
         result = detect_infra_flake('quota exceeded for resource')
         assert result is not None
-        assert 'model_name' not in result
+        assert result['model_name'] == 'offline-classifier'
 
-    def test_timeout_flake_no_model_name(self):
+    def test_timeout_flake_offline_classifier(self):
         result = detect_timeout_flake(
             'timed out waiting for the machine to become ready',
             pass_rate=90.0,
         )
         assert result is not None
-        assert 'model_name' not in result
+        assert result['model_name'] == 'offline-classifier'
 
-    def test_known_flaky_test_no_model_name(self):
+    def test_known_flaky_test_offline_classifier(self):
         result = detect_known_flaky_test(
             'OCP-12345-cert-rotation-test',
             'certificate rotation test',
             pass_rate=80.0,
         )
         assert result is not None
-        assert 'model_name' not in result
+        assert result['model_name'] == 'offline-classifier'
 
-    def test_cross_platform_no_model_name(self):
+    def test_cross_platform_offline_classifier(self):
         failures = [
             {'platform': 'aws', 'error_message': 'timeout error'},
             {'platform': 'azure', 'error_message': 'timeout error'},
@@ -64,22 +65,22 @@ class TestPreClassifierModelName:
         ]
         result = detect_cross_platform_failure('timeout error', failures)
         assert result is not None
-        assert 'model_name' not in result
+        assert result['model_name'] == 'offline-classifier'
 
-    def test_wmco_golang_mismatch_no_model_name(self):
+    def test_wmco_golang_mismatch_offline_classifier(self):
         result = detect_wmco_golang_version_mismatch(
             'Unmatching golang version'
         )
         assert result is not None
-        assert 'model_name' not in result
+        assert result['model_name'] == 'offline-classifier'
 
-    def test_wmco_not_ready_no_model_name(self):
+    def test_wmco_not_ready_offline_classifier(self):
         result = detect_wmco_not_ready(
             'pod "windows-machine-config-operator-abc123" '
             'is waiting to start: ContainerCreating'
         )
         assert result is not None
-        assert 'model_name' not in result
+        assert result['model_name'] == 'offline-classifier'
 
 
 @pytest.fixture
@@ -124,18 +125,19 @@ class TestModelNameDatabase:
         assert cached is not None
         assert cached['model_name'] is None
 
-    def test_pre_classifier_no_model_name_round_trip(self, db):
+    def test_pre_classifier_offline_model_name_round_trip(self, db):
         analysis = {
             'root_cause': 'DNS failure',
             'confidence': 88,
             'failure_type': 'system_issue',
             'analysis_mode': 'pre-classifier',
             'cost': 0.0,
+            'model_name': 'offline-classifier',
         }
         db.save_ai_analysis('OCP-55555', '4.22', analysis=analysis)
         cached = db.get_ai_analysis('OCP-55555', '4.22')
         assert cached is not None
-        assert cached['model_name'] is None
+        assert cached['model_name'] == 'offline-classifier'
 
 
 class TestModelNameFailedAnalysis:
@@ -180,6 +182,141 @@ class TestModelNameFailedAnalysis:
                 )
         assert result['analysis_mode'] == 'failed'
         assert result['model_name'] == 'fallback-model-b'
+
+
+class TestModelRotation:
+    """Model rotation on re-analyze uses the next model in the chain."""
+
+    def _make_analyzer(self, primary='model-a', fallbacks=None):
+        analyzer = HybridFailureAnalyzer.__new__(HybridFailureAnalyzer)
+        analyzer.model = primary
+        analyzer.endpoint = 'https://api.enmaas.devshift.net/v1/chat/completions'
+        analyzer.api_key = 'fake-key'
+        analyzer.api_key_env = 'ENMAAS_KEY'
+        analyzer.timeout_seconds = 30
+        analyzer.timeout_error = False
+        analyzer.provider = 'enmaas'
+        analyzer.fallback_models = fallbacks or []
+        return analyzer
+
+    def test_no_previous_model_uses_primary(self):
+        """Without previous_model, the primary model is tried first."""
+        analyzer = self._make_analyzer(
+            'model-a', ['model-b', 'model-c'])
+        calls = []
+
+        def mock_try(self_inner, *args, **kwargs):
+            calls.append(kwargs.get('model'))
+            return ({'confidence': 90, 'failure_type': 'transient',
+                     'root_cause': 'test'}, None)
+
+        with patch.object(type(analyzer), '_try_api_analysis', mock_try):
+            with patch('src.ai.analyzer._check_test_repo_recent_changes',
+                       return_value=None):
+                analyzer.analyze_failure(
+                    'T1', 'err', '', 'aws', '4.22', force_ai=True)
+        assert calls[0] == 'model-a'
+
+    def test_previous_model_rotates_to_next(self):
+        """previous_model='model-a' rotates to 'model-b'."""
+        analyzer = self._make_analyzer(
+            'model-a', ['model-b', 'model-c'])
+        calls = []
+
+        def mock_try(self_inner, *args, **kwargs):
+            calls.append(kwargs.get('model'))
+            return ({'confidence': 90, 'failure_type': 'transient',
+                     'root_cause': 'test'}, None)
+
+        with patch.object(type(analyzer), '_try_api_analysis', mock_try):
+            with patch('src.ai.analyzer._check_test_repo_recent_changes',
+                       return_value=None):
+                analyzer.analyze_failure(
+                    'T1', 'err', '', 'aws', '4.22', force_ai=True,
+                    previous_model='model-a')
+        assert calls[0] == 'model-b'
+
+    def test_previous_model_wraps_around(self):
+        """previous_model is the last model; wraps to the primary."""
+        analyzer = self._make_analyzer(
+            'model-a', ['model-b', 'model-c'])
+        calls = []
+
+        def mock_try(self_inner, *args, **kwargs):
+            calls.append(kwargs.get('model'))
+            return ({'confidence': 90, 'failure_type': 'transient',
+                     'root_cause': 'test'}, None)
+
+        with patch.object(type(analyzer), '_try_api_analysis', mock_try):
+            with patch('src.ai.analyzer._check_test_repo_recent_changes',
+                       return_value=None):
+                analyzer.analyze_failure(
+                    'T1', 'err', '', 'aws', '4.22', force_ai=True,
+                    previous_model='model-c')
+        assert calls[0] == 'model-a'
+
+    def test_unknown_previous_model_uses_primary(self):
+        """previous_model not in chain falls back to primary."""
+        analyzer = self._make_analyzer(
+            'model-a', ['model-b', 'model-c'])
+        calls = []
+
+        def mock_try(self_inner, *args, **kwargs):
+            calls.append(kwargs.get('model'))
+            return ({'confidence': 90, 'failure_type': 'transient',
+                     'root_cause': 'test'}, None)
+
+        with patch.object(type(analyzer), '_try_api_analysis', mock_try):
+            with patch('src.ai.analyzer._check_test_repo_recent_changes',
+                       return_value=None):
+                analyzer.analyze_failure(
+                    'T1', 'err', '', 'aws', '4.22', force_ai=True,
+                    previous_model='model-unknown')
+        assert calls[0] == 'model-a'
+
+    def test_offline_classifier_previous_model_uses_primary(self):
+        """previous_model='offline-classifier' (pre-classifier) is not
+        in the model chain, so the primary model is used."""
+        analyzer = self._make_analyzer(
+            'model-a', ['model-b'])
+        calls = []
+
+        def mock_try(self_inner, *args, **kwargs):
+            calls.append(kwargs.get('model'))
+            return ({'confidence': 90, 'failure_type': 'transient',
+                     'root_cause': 'test'}, None)
+
+        with patch.object(type(analyzer), '_try_api_analysis', mock_try):
+            with patch('src.ai.analyzer._check_test_repo_recent_changes',
+                       return_value=None):
+                analyzer.analyze_failure(
+                    'T1', 'err', '', 'aws', '4.22', force_ai=True,
+                    previous_model='offline-classifier')
+        assert calls[0] == 'model-a'
+
+    def test_rotation_fallback_on_first_failure(self):
+        """When rotated first model fails, next in rotated chain is tried."""
+        analyzer = self._make_analyzer(
+            'model-a', ['model-b', 'model-c'])
+        calls = []
+
+        def mock_try(self_inner, *args, **kwargs):
+            m = kwargs.get('model')
+            calls.append(m)
+            if m == 'model-b':
+                return (None, None)
+            return ({'confidence': 90, 'failure_type': 'transient',
+                     'root_cause': 'test'}, None)
+
+        with patch.object(type(analyzer), '_try_api_analysis', mock_try):
+            with patch('src.ai.analyzer._check_test_repo_recent_changes',
+                       return_value=None):
+                result = analyzer.analyze_failure(
+                    'T1', 'err', '', 'aws', '4.22', force_ai=True,
+                    previous_model='model-a')
+        # First try model-b (rotated), then model-c on failure
+        assert calls == ['model-b', 'model-c']
+        assert result['model_name'] == 'model-c'
 
 
 class TestModelNameConfigDriven:

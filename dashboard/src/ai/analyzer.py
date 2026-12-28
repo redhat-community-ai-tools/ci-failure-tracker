@@ -731,6 +731,7 @@ def detect_infra_flake(error_message: str, log_url: str = None, log_text: str = 
                 'pre_classifier': 'dns_flake_detector',
                 'cost': 0.0,
                 'analysis_mode': 'pre-classifier',
+                'model_name': 'offline-classifier',
             }
 
     # Check cloud quota failures
@@ -760,6 +761,7 @@ def detect_infra_flake(error_message: str, log_url: str = None, log_text: str = 
             'pre_classifier': 'quota_detector',
             'cost': 0.0,
             'analysis_mode': 'pre-classifier',
+            'model_name': 'offline-classifier',
         }
 
     return None
@@ -835,6 +837,7 @@ def detect_timeout_flake(
         'pre_classifier': 'timeout_flake_detector',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
+        'model_name': 'offline-classifier',
     }
 
 
@@ -943,6 +946,7 @@ def detect_wmco_golang_version_mismatch(
         'pre_classifier': 'wmco_golang_mismatch_detector',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
+        'model_name': 'offline-classifier',
     }
 
 
@@ -1006,6 +1010,7 @@ def detect_wmco_not_ready(error_message: str) -> Optional[Dict[str, Any]]:
         'pre_classifier': 'wmco_not_ready_detector',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
+        'model_name': 'offline-classifier',
     }
 
 
@@ -1064,6 +1069,7 @@ def detect_known_flaky_test(
         'pre_classifier': 'known_flaky_test_detector',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
+        'model_name': 'offline-classifier',
     }
 
 
@@ -1182,6 +1188,7 @@ def detect_cross_platform_failure(
         'pre_classifier': 'cross_platform_detector',
         'cost': 0.0,
         'analysis_mode': 'pre-classifier',
+        'model_name': 'offline-classifier',
     }
 
 
@@ -1422,6 +1429,7 @@ class HybridFailureAnalyzer:
         test_description: str = '',
         recent_failures: Optional[List[Dict[str, str]]] = None,
         force_ai: bool = False,
+        previous_model: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Analyze failure using pre-classifier + GLM (internal enMaas OpenAI-compatible API).
@@ -1449,6 +1457,11 @@ class HybridFailureAnalyzer:
                 send the failure directly to GLM. Used by the Re-analyze
                 action so that cached pre-classifier results do not
                 prevent a fresh AI analysis.
+            previous_model: Model name from the previous analysis. When
+                provided (typically on re-analyze), the analyzer rotates
+                to the next model in the chain
+                [primary, ...fallback_models] so the user gets a fresh
+                perspective from a different model.
 
         Returns:
             Analysis dictionary with root_cause, component, confidence, etc.
@@ -1550,10 +1563,25 @@ class HybridFailureAnalyzer:
                 detected_component, github_token=gh_token,
             )
 
-        # Step 2: Use GLM AI for analysis
-        logger.info(f"Analyzing {test_name} with GLM AI")
-        used_model = self.model
-        attempted_model = self.model
+        # Step 2: Use GLM AI for analysis.
+        # Build the ordered model chain.  When previous_model is set
+        # (re-analyze), rotate the chain so the first model to try is
+        # the one after previous_model, giving the user a different
+        # perspective on each click.
+        full_chain = [self.model] + list(self.fallback_models)
+        if previous_model and previous_model in full_chain:
+            idx = full_chain.index(previous_model)
+            full_chain = full_chain[idx + 1:] + full_chain[:idx + 1]
+            logger.info(
+                f"Model rotation: previous={previous_model}, "
+                f"rotated chain={full_chain}"
+            )
+
+        start_model = full_chain[0]
+        remaining_models = full_chain[1:]
+        logger.info(f"Analyzing {test_name} with GLM AI (model: {start_model})")
+        used_model = start_model
+        attempted_model = start_model
         analysis_start = time.monotonic()
         api_result, fallback_reason = self._try_api_analysis(
             test_name, error_message, log_url, platform, version,
@@ -1562,15 +1590,17 @@ class HybridFailureAnalyzer:
             test_source=test_source,
             component_context=component_context,
             pass_rate_context=pass_rate_context,
+            model=start_model,
+            timeout_seconds=self.timeout_seconds,
         )
 
-        # Step 2b: If primary model failed, try fallback models.
+        # Step 2b: If starting model failed, try remaining models.
         # Each fallback timeout is capped at the remaining worker
         # budget so the total analysis stays within the gunicorn
         # worker timeout (see issue #326).
         last_timeout = self.timeout_seconds
-        if not api_result and self.fallback_models:
-            for fallback_model in self.fallback_models:
+        if not api_result and remaining_models:
+            for fallback_model in remaining_models:
                 elapsed = time.monotonic() - analysis_start
                 remaining = AI_WORKER_TIMEOUT_BUDGET - elapsed
                 if remaining < AI_MIN_TIMEOUT_SECONDS:
@@ -1586,7 +1616,7 @@ class HybridFailureAnalyzer:
                 )
                 last_timeout = fallback_timeout
                 logger.info(
-                    f"Primary model failed, trying fallback: "
+                    f"Model failed, trying next: "
                     f"{fallback_model} (timeout: {fallback_timeout:.0f}s, "
                     f"remaining budget: {remaining:.0f}s)"
                 )

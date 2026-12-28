@@ -1666,6 +1666,21 @@ def create_app(db_path: str, config: dict = None, config_file: str = 'config.yam
             existing_analysis['cached'] = True
             return jsonify(existing_analysis)
 
+        # On re-analyze, extract the previous model so the analyzer
+        # can rotate to a different model for a fresh perspective.
+        previous_model = None
+        if not use_cached:
+            if existing_analysis:
+                previous_model = existing_analysis.get('model_name')
+            else:
+                # Hash changed so existing_analysis is None; fetch the
+                # most recent analysis without hash validation.
+                prev = db.get_ai_analysis(
+                    test_name, version, platform, days,
+                )
+                if prev:
+                    previous_model = prev.get('model_name')
+
         # Test history for the pre-classifier and the AI prompt. The
         # window is deliberately wider than the dashboard's display range:
         # a 7-day window on a test that runs weekly yields "0% pass rate",
@@ -1742,6 +1757,9 @@ def create_app(db_path: str, config: dict = None, config_file: str = 'config.yam
                 # cache without forcing AI, add an explicit force_ai
                 # request field at that time.
                 force_ai=not use_cached,
+                # Rotate to the next model so each re-analyze click
+                # gives a genuinely different perspective.
+                previous_model=previous_model,
             )
 
             # Save analysis to database with error hash for future
