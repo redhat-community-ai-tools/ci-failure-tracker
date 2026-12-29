@@ -66,5 +66,9 @@ fullsend-check-output "$FULLSEND_OUTPUT_DIR/agent-result.json"
 If validation fails, read the error output, fix the JSON file, and re-validate.
 
 Produce a structured review result following the review-result schema.
-Use `approve` only when the PR is correct and complete.
-Use `request-changes` when there are actionable issues to fix.
+Use `approve` when the PR is correct and complete with no medium+ findings.
+Use `request-changes` when there are medium or higher severity findings
+identifying functional bugs, or any finding with actionable remediation.
+On re-reviews, use `comment` (not `request-changes`) when all newly reported
+findings are info or low severity — these should not trigger the fix agent
+or block merge.
