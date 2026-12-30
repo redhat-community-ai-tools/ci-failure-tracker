@@ -4,7 +4,7 @@ Validates that stale cached AI analyses are not returned when the
 underlying failure error message has changed (issue #244).
 
 Includes structural tests for the runAIAnalysis JS function changes
-in the dashboard template (AGENTS.md rule 16).
+in the dashboard template (AGENTS.md rule 17).
 """
 
 import os
@@ -221,7 +221,7 @@ class TestMigrationPreservesErrorMessageHash:
             database.close()
 
 
-# -- Structural tests for runAIAnalysis JS changes (AGENTS.md rule 16) --
+# -- Structural tests for runAIAnalysis JS changes (AGENTS.md rule 17) --
 
 @pytest.fixture
 def app(monkeypatch):

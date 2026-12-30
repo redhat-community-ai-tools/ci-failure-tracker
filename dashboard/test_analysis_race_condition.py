@@ -9,9 +9,9 @@ Validates that:
 3. loadExistingTestData and runAIAnalysis capture the request ID before
    the fetch and check it before writing to the DOM.
 4. AbortError is handled silently in both async functions.
-5. Error messages in runAIAnalysis use escapeHtml (AGENTS.md rule 21).
+5. Error messages in runAIAnalysis use escapeHtml (AGENTS.md rule 22).
 
-Per AGENTS.md rule 16, these tests verify structural correctness of
+Per AGENTS.md rule 17, these tests verify structural correctness of
 the JavaScript rather than checking for simple string presence.
 """
 
@@ -275,7 +275,7 @@ class TestRunAIAnalysisStalenessGuard:
 
     def test_error_messages_use_escape_html(self, client):
         """Error messages rendered via innerHTML must be passed
-        through escapeHtml (AGENTS.md rule 21)."""
+        through escapeHtml (AGENTS.md rule 22)."""
         response = client.get('/')
         html = response.data.decode('utf-8')
         script = _extract_script_body(html)

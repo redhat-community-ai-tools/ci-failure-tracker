@@ -88,20 +88,36 @@ Most agent work targets the dashboard.
     job patterns for the target version — if no periodic jobs reference the
     version, that is a signal the infrastructure may not be ready.
 
-13. **Collector interface.** New collectors must implement the full `BaseCollector`
+13. **External service identifier verification.** When an issue requires
+    adding or changing external service identifiers — enMaas model slugs,
+    GCSWeb job names, Jira project keys, API endpoint URLs, or any opaque
+    identifier from an external service catalog — the triage agent must
+    verify that the exact identifiers are provided in the issue body or
+    comments before labeling `ready-to-code`. If the reporter has not
+    provided exact identifiers, label `needs-info` and request them. The
+    code agent must not fabricate, guess, or infer external identifiers
+    by analogy — if exact identifiers are not available in the issue
+    context or existing codebase, use clearly-marked placeholders (e.g.,
+    `PLACEHOLDER_MODEL_SLUG`) that will fail loudly at runtime, and flag
+    the gap in the PR description. This complements rule 12
+    (version-mapping readiness) and rule 29 (no wildcards in GCSWeb job
+    names) by generalizing the principle: external identifiers must come
+    from authoritative sources, not agent inference.
+
+14. **Collector interface.** New collectors must implement the full `BaseCollector`
    ABC from `dashboard/src/collectors/base.py`.
 
-14. **Security.** No hardcoded credentials. Use environment variables for secrets.
+15. **Security.** No hardcoded credentials. Use environment variables for secrets.
     Use parameterized SQLite queries.
 
-15. **Filter parameter flow.** When adding or modifying collector methods that
+16. **Filter parameter flow.** When adding or modifying collector methods that
     accept filtering parameters (date ranges, version lists, platform lists),
     verify every filter parameter is either (a) used in a conditional check
     within the method body, or (b) forwarded to a callee that applies it. Do
     not add filter parameters to method signatures without implementing or
     forwarding the filter logic.
 
-16. **Template-embedded JavaScript testing.** String-presence assertions
+17. **Template-embedded JavaScript testing.** String-presence assertions
     (e.g., checking that a function name appears in rendered HTML) are not
     sufficient tests for JavaScript logic embedded in Jinja templates.
     Tests must verify structural correctness: that cache-check logic
@@ -110,7 +126,7 @@ Most agent work targets the dashboard.
     require tests, consider extracting it into a separate `.js` file
     that can be tested independently.
 
-17. **Case-insensitive HTML regex.** When writing regex patterns that
+18. **Case-insensitive HTML regex.** When writing regex patterns that
     match HTML tags (e.g., `<script>`, `<div>`), always include
     `re.IGNORECASE` since HTML tag names are case-insensitive per spec.
     Use flexible patterns for both opening and closing tags to avoid
@@ -121,21 +137,21 @@ Most agent work targets the dashboard.
     opening and closing tags; `\s*` around `/` handles whitespace in
     closing tags.
 
-18. **Version comparison.** When sorting or comparing version strings
+19. **Version comparison.** When sorting or comparing version strings
     (OCP versions like `4.21`, operator versions like `10.0.0-abc`),
     always use semantic version comparison — split on dots and dashes,
     compare numeric components as integers. Never use lexicographic
     string sorting for versions, since `"9.0.0" > "10.0.0"`
     lexicographically but `10.0.0 > 9.0.0` semantically.
 
-19. **Secure error responses.** Never interpolate exception content (`str(e)`,
+20. **Secure error responses.** Never interpolate exception content (`str(e)`,
     `{e}`, `e.args`) into HTTP/API responses. Return a static, generic error
     message to the client (e.g., `'Failed to create Jira issue'`) and log
     the full exception server-side via `logger.error()` or `logger.exception()`.
     This prevents CodeQL CWE-209 "Information exposure through an exception"
     findings and avoids review rework.
 
-20. **AI classification claims.** When an issue claims the AI analyzer
+21. **AI classification claims.** When an issue claims the AI analyzer
     incorrectly classifies a failure type (e.g., product_bug vs
     automation_bug), the triage agent must verify the claim before
     labeling ready-to-code. Verification means: (a) examine the actual
@@ -148,7 +164,7 @@ Most agent work targets the dashboard.
     and explain the uncertainty in the triage summary. A pre-classifier
     that suppresses correct classifications is worse than no change.
 
-21. **Client-side HTML escaping.** When interpolating any data into
+22. **Client-side HTML escaping.** When interpolating any data into
     `innerHTML`, template literals used for DOM insertion, or
     `onclick`/event-handler attribute strings in `dashboard.html`,
     always pass the value through `escapeHtml()` first. For URL values
@@ -157,14 +173,14 @@ Most agent work targets the dashboard.
     at the top of the main `<script>` block in `dashboard.html` — use
     it, do not redefine it locally.
 
-22. **No-change justification.** If you determine that no file changes
+23. **No-change justification.** If you determine that no file changes
     are needed for an issue that was triaged as requiring code, you must
     include a `no_change_reason` field in `agent-result.json` explaining
     why. For example: the issue was already resolved by a prior commit,
     the requested change is out of scope, or the needed change is blocked
     by a dependency. Do not silently produce zero changes.
 
-23. **Accessible interactive UI components.** When adding new interactive
+24. **Accessible interactive UI components.** When adding new interactive
     elements (dropdowns, menus, modals, popovers) to `dashboard.html`:
     (a) dropdown/menu trigger buttons must include `aria-haspopup="true"`
     and an `aria-expanded` attribute toggled between `"true"` and
@@ -176,7 +192,7 @@ Most agent work targets the dashboard.
     requirements apply to new interactive components; retrofitting
     existing components (e.g., the export menu) is a separate task.
 
-24. **OpenShift manifest reference.** When modifying files in
+25. **OpenShift manifest reference.** When modifying files in
     `dashboard/openshift/poc/`, read `docs/SAML_AUTHENTICATION.md`
     first. It documents the complete oauth-proxy sidecar pattern
     including ServiceAccount, TLS volumes, and multi-container
@@ -188,7 +204,7 @@ Most agent work targets the dashboard.
     `dashboard/openshift/poc/README.md` documents the change and its
     rationale in the appropriate subsection.
 
-25. **CodeQL-safe URL assertions in tests.** When writing test assertions
+26. **CodeQL-safe URL assertions in tests.** When writing test assertions
     that verify URLs, hostnames, or domain names appear in file content
     (e.g., documentation coverage tests), do not use bare
     `assert 'url-or-hostname' in content` patterns. CodeQL's
@@ -205,7 +221,7 @@ Most agent work targets the dashboard.
     (`# lgtm[py/incomplete-url-substring-sanitization]`) explaining
     the assertion is documentation coverage, not URL sanitization.
 
-26. **Database schema consistency.** When adding, removing, or modifying
+27. **Database schema consistency.** When adding, removing, or modifying
     columns in `database.py`, verify that ALL code paths defining the
     affected table's schema are updated consistently. The
     `_create_tables()` method contains multiple schema definition points
@@ -216,7 +232,7 @@ Most agent work targets the dashboard.
     occurrence of the table name and confirm each `CREATE TABLE` statement
     includes the new column.
 
-27. **Documented POC design decisions.** When reviewing changes to files in
+28. **Documented POC design decisions.** When reviewing changes to files in
     `dashboard/openshift/poc/`, do not flag security posture choices
     (missing authorization controls, permissive access, unauthenticated
     internal ports) as review findings if the README's Design Decisions
@@ -236,11 +252,56 @@ Most agent work targets the dashboard.
     promoted to production use.
 
 
-28. **No wildcards in gcsweb job names.** The `collector.gcsweb.job_names`
-    list in `config.yaml` must contain exact Prow job names only — no
-    glob wildcards (`*`, `?`). Wildcard resolution requires listing
-    `/gcs/<bucket>/logs/` which returns 502 on the private bucket,
-    blocking all collection (see issue #277). Exact names pass through
-    `_resolve_patterns()` without any HTTP request. When adding new
-    jobs, append the exact Prow job name. The `TestNoWildcardsInGcswebJobNames`
-    test enforces this constraint.
+29. **No wildcards in gcsweb job names.** The `collector.gcsweb.job_names`
+    and `collector.gcsweb.public_job_names` lists in `config.yaml` must
+    contain exact Prow job names only — no glob wildcards (`*`, `?`).
+    Wildcard resolution requires listing `/gcs/<bucket>/logs/` which
+    returns 502 on the private bucket, blocking all collection (see
+    issue #277). Exact names pass through `_resolve_patterns()` without
+    any HTTP request. When adding new jobs, use `public_job_names` for
+    new OTE jobs (`job_names` is currently empty and private collection
+    is disabled). Append the exact Prow job name to the list. The
+    `TestNoWildcardsInGcswebJobNames` test enforces this constraint on
+    both lists.
+
+30. **Dashboard feature documentation.** When adding or modifying user-visible
+    dashboard features (new table columns, UI sections, filters, badges,
+    or indicators), update ALL documentation files that describe the
+    affected area. The dashboard has three user-facing docs:
+    `dashboard/USER_GUIDE.md`, `dashboard/QUICKSTART.md`, and
+    `dashboard/README.md`. For features introducing discrete values or
+    states (classification types, status labels, filter options), document
+    every value and its meaning — do not just mention the feature by name.
+    Check each file with `grep -n` for the affected UI area before
+    committing.
+
+31. **Pre-classifier removal scope.** When an issue states that a
+    pre-classifier (`detect_ssh_flake`, `detect_timeout_flake`,
+    `detect_known_flaky_test`, or similar) is no longer relevant —
+    because the infrastructure it detects no longer exists, the
+    deployment environment changed, or the detection category is
+    obsolete — scope the work as removing the entire pre-classifier:
+    the detection function, its pattern constants (e.g.,
+    `SSH_PATTERNS`), its call site in `analyze_failure()`, related AI
+    prompt domain-knowledge mentions, all tests exercising it, and
+    documentation references. Do not merely strip Jira ticket
+    identifiers or tracking text from the pre-classifier's output —
+    that is string cleanup, not feature removal. If the issue
+    references a Jira ticket (e.g., WINC-1931) when describing a
+    pre-classifier, the ticket is a label for the feature, not the
+    scope of the change. When the issue body provides
+    deployment-environment context (e.g., "OTE has no SSH bastion
+    hosts"), defer to the reporter's domain knowledge rather than
+    making independent assumptions about whether the analysis is
+    still useful.
+
+32. **Vendor-neutral documentation.** Do not use internal infrastructure
+    paths (e.g., `rits/...` model routing paths), vendor-specific branding
+    (e.g., "GLM AI"), or gateway implementation names (e.g., "enMaas") in
+    user-facing documentation, UI strings, or test docstrings. Use
+    vendor-neutral, user-friendly names (e.g., "Amazon Ergo" instead of
+    `rits/Amazon-FMR/Ergo`; "AI analysis" instead of "GLM AI analysis").
+    Config values like `ai.model` are internal routing identifiers, not
+    display names. When documenting model-specific behavior, derive the
+    user-facing name from the model's public product name, not from the
+    config path.
